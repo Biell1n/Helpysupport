@@ -5,7 +5,7 @@ import { Modal, Confirmar } from '@/components/Modal';
 import { useToast } from '@/components/Toasts';
 import { useAuth } from '@/contexts/AuthContext';
 import { PLANS, reais } from '@/lib/plans';
-import { quando } from '@/lib/format';
+import { quando, linkSeguro } from '@/lib/format';
 
 const STATUS_ASSINATURA = {
   pendente: ['Aguardando pagamento', 'badge-waiting'],
@@ -137,7 +137,7 @@ export function MinhaAssinatura({ dados, onMudou }) {
         </div>
       </div>
       {aberta?.link && (
-        <a className="btn btn-primary" style={{ alignSelf: 'flex-start' }} href={aberta.link}>
+        <a className="btn btn-primary" style={{ alignSelf: 'flex-start' }} href={linkSeguro(aberta.link)}>
           <ExternalLink size={16} /> Pagar a fatura de {reais(Number(aberta.valor))}
         </a>
       )}
@@ -150,7 +150,7 @@ export function MinhaAssinatura({ dados, onMudou }) {
               <span className="faint">{f.vencimento ? `vence ${dataBr(f.vencimento)}` : ''}{f.pago_em ? ` · paga ${quando(f.pago_em)}` : ''}{f.forma ? ` · ${f.forma}` : ''}</span>
               <b>{reais(Number(f.valor))}</b>
               <span className={`badge ${['RECEIVED', 'CONFIRMED', 'RECEIVED_IN_CASH'].includes(f.status) ? 'badge-closed' : 'badge-plain'}`}>{STATUS_FATURA[f.status] ?? f.status}</span>
-              {f.link && <a href={f.link} target="_blank" rel="noreferrer" className="link-btn">ver</a>}
+              {f.link && <a href={linkSeguro(f.link)} target="_blank" rel="noreferrer" className="link-btn">ver</a>}
             </li>
           ))}
         </ul>

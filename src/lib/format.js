@@ -25,3 +25,6 @@ export const STATUS = {
   human: { rotulo: 'Em atendimento', classe: 'badge-human' },
   closed: { rotulo: 'Encerrado', classe: 'badge-closed' },
 };
+
+/** Só deixa passar link http(s): um link de pagamento nunca deve virar "javascript:" ou "data:". */
+export const linkSeguro = (url) => (/^https?:\/\//i.test(String(url ?? '')) ? String(url) : undefined);
