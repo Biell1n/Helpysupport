@@ -13,7 +13,7 @@
 // ============================================================
 
 import { UserError } from './cors.ts';
-import { urlSegura } from './rede.ts';
+import { ipConferido } from './rede.ts';
 
 type Linha = Record<string, string>;
 
@@ -75,9 +75,12 @@ export function configSql(bruta: unknown): SqlConfig {
 }
 
 /** O servidor do banco precisa ser público (mesma checagem das APIs, contra acesso à rede interna). */
-export async function hostPublico(host: string) {
-  await urlSegura(`https://${host.includes(':') && !host.startsWith('[') ? `[${host}]` : host}/`);
+export async function hostPublico(host: string): Promise<string> {
+  return await ipConferido(host);
 }
+
+/** Nome para o SSL conferir (SNI); IP digitado direto não leva nome. */
+export const nomeTls = (host: string) => (/^[\d.]+$/.test(host) || host.includes(':') ? undefined : host);
 
 /** "óleo" → "%óleo%", com % e _ do texto valendo como letra. */
 export function termoDeBusca(busca: string): string {
@@ -136,7 +139,8 @@ export async function consultarSql(
   busca = '',
   interno: { redeLocalEmTeste?: boolean } = {}, // só testes automatizados; nunca vem de pedido de usuário
 ): Promise<{ total: number; linhas: Linha[] }> {
-  if (!interno.redeLocalEmTeste) await hostPublico(cfg.host);
+  // conecta pelo IP já conferido: o nome não pode trocar de endereço entre a conferência e a conexão
+  const ip = interno.redeLocalEmTeste ? cfg.host : await hostPublico(cfg.host);
   const termo = termoDeBusca(busca);
   const { texto: consulta, params } = montarConsulta(cfg, busca.trim(), true);
   let bruto: Record<string, unknown>[] = [];
@@ -146,8 +150,8 @@ export async function consultarSql(
     if (cfg.motor === 'postgres') {
       const { default: postgres } = await import('npm:postgres@3.4.5');
       const sql = postgres({
-        host: cfg.host, port: cfg.porta, database: cfg.banco, username: cfg.usuario, password: cfg.header_valor,
-        ssl: cfg.ssl ? 'require' : false, max: 1, connect_timeout: 6, idle_timeout: 1, prepare: false,
+        host: ip, port: cfg.porta, database: cfg.banco, username: cfg.usuario, password: cfg.header_valor,
+        ssl: cfg.ssl ? { rejectUnauthorized: false, servername: nomeTls(cfg.host) } : false, max: 1, connect_timeout: 6, idle_timeout: 1, prepare: false,
         connection: { application_name: 'helpy', statement_timeout: TEMPO_MS, default_transaction_read_only: true },
       });
       try {
@@ -158,8 +162,8 @@ export async function consultarSql(
     } else if (cfg.motor === 'mysql') {
       const mysql = await import('npm:mysql2@3.11.3/promise');
       const con = await comTempo(mysql.createConnection({
-        host: cfg.host, port: cfg.porta, database: cfg.banco, user: cfg.usuario, password: cfg.header_valor,
-        ssl: cfg.ssl ? { rejectUnauthorized: false } : undefined, connectTimeout: 6000, dateStrings: true,
+        host: ip, port: cfg.porta, database: cfg.banco, user: cfg.usuario, password: cfg.header_valor,
+        ssl: cfg.ssl ? { rejectUnauthorized: false, servername: nomeTls(cfg.host) } : undefined, connectTimeout: 6000, dateStrings: true,
       }));
       try {
         await con.query('SET SESSION TRANSACTION READ ONLY');
