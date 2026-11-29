@@ -1882,6 +1882,8 @@ Deno.serve(async (req) => {
           .insert({ ...row, owner_id: user.id, public_token: token(), is_public: true })
           .select('*')
           .single();
+        // o banco conta de novo com trava (dois "publicar" ao mesmo tempo): o que passou do plano volta com o aviso
+        if (error?.code === 'P0001') throw new UserError(error.message, 402);
         if (error) throw error;
         assistant = data;
       }
