@@ -27,7 +27,7 @@ export interface Plan {
   canaisMeta: number; // quantos WhatsApp + Instagram conectados (Discord é livre)
   tabelas: number;
   msgsPorAtendimento: number;
-  funcionarios: number; // contas de funcionário (convite) além do dono
+  funcionarios: number; // contas de funcionário (convite) além do dono — espelhado em helpy_limite_equipe no banco
 }
 
 export const PLANS: Record<PlanId, Plan> = {
