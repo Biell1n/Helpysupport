@@ -12,7 +12,7 @@ import { chamar } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import { resolverDesafio } from '@/lib/prova';
 import { Marca } from '@/components/Logo';
-import { numero } from '@/lib/format';
+import { numero, linkSeguro } from '@/lib/format';
 
 function visitante() {
   try {
@@ -627,7 +627,7 @@ function Pedido({ m, pago }) {
           </ul>
           <div className="chat-recibo-total"><span>Total</span><b>{total}</b></div>
           {link && !pago && (
-            <a className="btn btn-primary btn-sm chat-recibo-pagar" href={link} target="_blank" rel="noreferrer">Pagar agora</a>
+            <a className="btn btn-primary btn-sm chat-recibo-pagar" href={linkSeguro(link)} target="_blank" rel="noreferrer">Pagar agora</a>
           )}
           {!pago && <p>{anotado ? 'A equipe vai falar com você para combinar o pagamento.' : 'Pix, cartão ou boleto. A confirmação aparece aqui.'}</p>}
         </div>

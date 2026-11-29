@@ -9,7 +9,7 @@ import Counter from '@/components/Counter';
 import HoldButton from '@/components/HoldButton';
 import { planOf, reais } from '@/lib/plans';
 import { usePrecos } from '@/lib/precos';
-import { quando } from '@/lib/format';
+import { quando, linkSeguro } from '@/lib/format';
 
 const SITUACAO = {
   documentos: ['Falta enviar os documentos', 'badge-waiting'],
@@ -261,7 +261,7 @@ function Situacao({ dados }) {
       {docs.length > 0 ? (
         <div className="row row-wrap" style={{ gap: 8 }}>
           {docs.map((d, i) => (
-            <a key={i} className="btn btn-primary btn-sm" href={d.link} target="_blank" rel="noreferrer">
+            <a key={i} className="btn btn-primary btn-sm" href={linkSeguro(d.link)} target="_blank" rel="noreferrer">
               {d.titulo || 'Enviar documentos'} <ExternalLink size={14} />
             </a>
           ))}

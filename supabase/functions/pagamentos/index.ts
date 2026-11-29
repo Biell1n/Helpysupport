@@ -291,6 +291,29 @@ async function dadosDaAssinatura(id: string): Promise<{ plano: PlanId | null; ci
   return { plano: plano && plano !== 'trial' && PLANS[plano] ? plano : null, ciclo };
 }
 
+/**
+ * O aviso só diz "algo aconteceu com a cobrança X": os dados (situação, valor, assinatura,
+ * referência) vêm do próprio Asaas. Assim, mesmo com o token do aviso vazado, ninguém
+ * ativa um plano ou dá fatura por paga com uma cobrança inventada.
+ */
+async function conferirNoAsaas(evento: { event?: string; payment?: Record<string, unknown> }) {
+  const id = String(evento.payment?.id ?? '');
+  if (!/^[\w-]{3,64}$/.test(id)) return null;
+  let real: Record<string, unknown>;
+  try {
+    real = await contaHelpy().pedir<Record<string, unknown>>(`/payments/${encodeURIComponent(id)}`);
+  } catch (e) {
+    // cobrança apagada pode nem aparecer mais; qualquer outro erro, o Asaas manda de novo
+    if (evento.event === 'PAYMENT_DELETED') return null;
+    throw e;
+  }
+  if (!real || String(real.id ?? '') !== id) return null;
+  if (evento.event === 'PAYMENT_DELETED' && !real.deleted) return null;
+  // "pago" no aviso precisa estar pago no Asaas também (o pago() aceita pelo nome do evento)
+  if (['PAYMENT_CONFIRMED', 'PAYMENT_RECEIVED'].includes(String(evento.event)) && !pago(String(real.status), undefined)) return null;
+  return { event: evento.event, payment: real };
+}
+
 async function aviso(req: Request, url: URL): Promise<Response> {
   const quem = url.searchParams.get('asaas');
   const token = req.headers.get('asaas-access-token') ?? '';
@@ -299,7 +322,8 @@ async function aviso(req: Request, url: URL): Promise<Response> {
     if (!iguais(token, Deno.env.get('ASAAS_WEBHOOK_TOKEN') ?? '')) return new Response('', { status: 401 });
     // tratado antes de responder: se falhar, o Asaas manda de novo (o tratamento não repete efeito)
     try {
-      await avisoDoHelpy(evento);
+      const conferido = await conferirNoAsaas(evento);
+      if (conferido) await avisoDoHelpy(conferido);
     } catch (e) {
       console.error('[asaas helpy]', (e as Error).message);
       return new Response('erro', { status: 500 });
@@ -548,6 +572,7 @@ Deno.serve(async (req) => {
     }
 
     if (action === 'carteira_religar') {
+      if (!(await configLigada('carteira_disponivel'))) throw new UserError('A Carteira ainda não está disponível.', 409);
       await admin.from('recebimentos').update({ ativo: true }).eq('owner_id', conta).eq('modo', 'carteira');
       return json({ ok: true });
     }
