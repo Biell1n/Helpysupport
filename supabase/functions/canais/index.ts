@@ -13,7 +13,7 @@
 // ============================================================
 
 import { corsHeaders, json, UserError } from '../_shared/cors.ts';
-import { admin, profileOf, requireUser } from '../_shared/db.ts';
+import { admin, profileOf, requireUser, exigirTermos } from '../_shared/db.ts';
 import { planOf } from '../_shared/plans.ts';
 import {
   type Canal,
@@ -107,6 +107,7 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   try {
     const user = await requireUser(req);
+    await exigirTermos(user.id);
     const body = await req.json().catch(() => ({}));
     const action = String(body.action ?? '');
     const { conta, dono } = await contaDe(user.id);

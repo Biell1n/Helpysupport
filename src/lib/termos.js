@@ -1,6 +1,7 @@
 import { supabase } from '@/lib/supabase';
 
 /** Mude quando os termos mudarem: quem aceitou a versão antiga aceita de novo. */
+// espelhado em supabase/functions/_shared/db.ts (o servidor também cobra o aceite): mude os dois juntos
 export const TERMOS_VERSAO = '2026-11';
 
 const CHAVE = 'helpy_termos_pendente';

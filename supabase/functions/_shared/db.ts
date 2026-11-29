@@ -41,6 +41,20 @@ export async function requireUser(req: Request): Promise<User> {
   return user;
 }
 
+/** Versão atual dos termos de uso. Espelha src/lib/termos.js — mude os dois juntos. */
+export const TERMOS_VERSAO = '2026-11';
+
+/**
+ * Quem ainda não aceitou a versão atual dos termos não usa o produto pela API (a tela já pede o aceite).
+ * Excluir a conta, baixar os dados e cancelar o plano continuam livres: são direitos de quem não aceitou.
+ */
+export async function exigirTermos(userId: string) {
+  const { data } = await admin.from('profiles').select('termos_versao').eq('id', userId).maybeSingle();
+  if (data && data.termos_versao !== TERMOS_VERSAO) {
+    throw new UserError('Atualizamos os termos de uso. Abra o painel do Helpy e aceite os novos termos para continuar.', 403);
+  }
+}
+
 // dias de tolerância para uma fatura atrasada antes de o plano voltar ao básico
 const TOLERANCIA_ATRASO_DIAS = 5;
 

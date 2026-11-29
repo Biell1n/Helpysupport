@@ -21,7 +21,7 @@
 // ============================================================
 
 import { corsHeaders, json, UserError } from '../_shared/cors.ts';
-import { admin, aparaEquipe, configLigada, precosDeTeste, requireUser } from '../_shared/db.ts';
+import { admin, aparaEquipe, configLigada, precosDeTeste, requireUser, exigirTermos } from '../_shared/db.ts';
 import { type Ciclo, PAGOS, PLANS, type PlanId, type PlanoPago, precosVigentes, valorDaAssinatura } from '../_shared/plans.ts';
 import { type Ambiente, asaas, conferirConta, documentoValido, ErroAsaas, garantirWebhook, hojeBr, novoToken, pago, tokenAceito } from '../_shared/asaas.ts';
 import { AMBIENTE, contaHelpy, desteAmbiente, fecharUsoExtra, guardarFatura, MINIMO_FATURA } from '../_shared/cobranca.ts';
@@ -339,6 +339,8 @@ Deno.serve(async (req) => {
     const user = await requireUser(req);
     const body = await req.json().catch(() => ({}));
     const action = String(body.action ?? 'status');
+    // contratar ou mudar algo exige os termos atuais; ver, cancelar e estornar não
+    if (!['precos', 'status', 'cancelar', 'estornar', 'pedido_status'].includes(action)) await exigirTermos(user.id);
     const { conta, dono, perfil } = await contaDe(user.id);
 
     if (action === 'precos') {
