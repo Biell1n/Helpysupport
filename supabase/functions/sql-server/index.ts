@@ -9,7 +9,7 @@
 
 import mssql from 'npm:mssql@11.0.1';
 import { corsHeaders, json, UserError } from '../_shared/cors.ts';
-import { comTempo, configSql, hostPublico, montarConsulta, TEMPO_MS, termoDeBusca, traduzErro } from '../_shared/sql.ts';
+import { comTempo, configSql, hostPublico, montarConsulta, nomeTls, TEMPO_MS, termoDeBusca, traduzErro } from '../_shared/sql.ts';
 
 /** Só o próprio Helpy chama esta função: a mesma chave de serviço que o servidor usa para chamá-la. */
 function chamadaInterna(req: Request): boolean {
@@ -31,14 +31,14 @@ Deno.serve(async (req) => {
     const { cfg: bruto, busca } = await req.json();
     const cfg = configSql(bruto);
     if (cfg.motor !== 'sqlserver') throw new UserError('Motor inválido.');
-    await hostPublico(cfg.host);
+    const ip = await hostPublico(cfg.host); // conecta pelo IP já conferido
     // a consulta é remontada aqui, do mesmo jeito validado: nada de SQL pronto vindo de fora
     const { texto: consulta, params } = montarConsulta(cfg, String(busca ?? '').trim(), true);
     // o pacote mssql não traz tipos para o Deno; o formato usado aqui é só request/query/close
     type Pool = { request(): { input(n: string, v: string): void; query(q: string): Promise<{ recordset?: unknown[] }> }; close(): Promise<void> };
     const pool = await comTempo<Pool>(new mssql.ConnectionPool({
-      server: cfg.host, port: cfg.porta, database: cfg.banco, user: cfg.usuario, password: cfg.header_valor,
-      options: { encrypt: !!cfg.ssl, trustServerCertificate: true, readOnlyIntent: true },
+      server: ip, port: cfg.porta, database: cfg.banco, user: cfg.usuario, password: cfg.header_valor,
+      options: { encrypt: !!cfg.ssl, trustServerCertificate: true, readOnlyIntent: true, serverName: nomeTls(cfg.host) },
       connectionTimeout: 6000, requestTimeout: TEMPO_MS, pool: { max: 1, min: 0 },
     }).connect());
     try {

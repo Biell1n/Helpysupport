@@ -57,7 +57,9 @@ export async function urlSegura(bruta: string): Promise<URL> {
   } catch {
     throw new UserError('Esse endereço não parece um link válido.');
   }
-  if (!['https:', 'http:'].includes(u.protocol)) throw new UserError('Use um endereço que comece com https://');
+  // só https: o certificado amarra a conexão ao nome conferido aqui. Com http, um nome que mudasse de
+  // endereço entre a conferência e a conexão (DNS rebinding) poderia levar o servidor à rede interna
+  if (u.protocol !== 'https:') throw new UserError('Use um endereço que comece com https://');
   if (u.username || u.password) throw new UserError('Coloque usuário e senha no campo de cabeçalho, não no link.');
   const host = u.hostname.toLowerCase().replace(/\.$/, '');
   if (
@@ -66,14 +68,29 @@ export async function urlSegura(bruta: string): Promise<URL> {
   ) {
     throw new UserError('Esse endereço é de rede interna. O Helpy só alcança endereços públicos da internet.');
   }
-  if (!/^\d+\.\d+\.\d+\.\d+$/.test(host) && !host.includes(':')) {
-    const ips = await enderecosDe(host);
-    if (ips === null) throw new UserError('Não consegui conferir esse endereço agora. Tente de novo em instantes.', 503);
-    if (ips.some(ipPrivado)) throw new UserError('Esse endereço aponta para uma rede interna.');
-    // o nome existe mas não tem endereço público: não deixa passar
-    if (!ips.length) throw new UserError('Não encontrei esse endereço na internet. Confira o link.');
-  }
+  await ipsPublicos(host);
   return u;
+}
+
+/** Endereços públicos de um nome (ou o próprio IP, se for um), já conferidos. Lança erro se algum for interno. */
+async function ipsPublicos(host: string): Promise<string[]> {
+  if (/^\d+\.\d+\.\d+\.\d+$/.test(host) || host.includes(':')) return [host.replace(/^\[|\]$/g, '')];
+  const ips = await enderecosDe(host);
+  if (ips === null) throw new UserError('Não consegui conferir esse endereço agora. Tente de novo em instantes.', 503);
+  if (ips.some(ipPrivado)) throw new UserError('Esse endereço aponta para uma rede interna.');
+  // o nome existe mas não tem endereço público: não deixa passar
+  if (!ips.length) throw new UserError('Não encontrei esse endereço na internet. Confira o link.');
+  return ips;
+}
+
+/**
+ * Para conexões que não passam por https (bancos SQL): confere o nome e devolve o IP já conferido,
+ * para a conexão ir direto nele em vez de perguntar o endereço de novo (o nome poderia mudar no meio).
+ */
+export async function ipConferido(bruto: string): Promise<string> {
+  const host = (await urlSegura(`https://${bruto.includes(':') && !bruto.startsWith('[') ? `[${bruto}]` : bruto}/`)).hostname
+    .toLowerCase().replace(/\.$/, '');
+  return (await ipsPublicos(host))[0];
 }
 
 // Endereços (A e AAAA) de um nome. Se a consulta falhar, devolve null: na dúvida, não deixa passar.
