@@ -251,7 +251,12 @@ Deno.serve(async (req) => {
       const { error } = await admin.from('equipe').insert({
         owner_id: c.owner_id, user_id: user.id, papel: c.papel, email: user.email, nome: p.full_name ?? user.user_metadata?.full_name ?? null,
       });
-      if (error) throw error;
+      if (error) {
+        // o banco segura a vaga (vários aceites ao mesmo tempo): devolve o convite para não perdê-lo
+        await admin.from('convites').update({ usado_por: null, usado_em: null }).eq('token', token).eq('usado_por', user.id);
+        if (String(error.message).includes('equipe_cheia')) throw new UserError('A equipe desta empresa está cheia no plano atual. Avise o responsável.', 409);
+        throw error;
+      }
       await admin.from('profiles').update({ tipo: 'funcionario', empresa_id: c.owner_id }).eq('id', user.id);
       return json({ ok: true });
     }
@@ -284,6 +289,10 @@ Deno.serve(async (req) => {
       }
       const token = novoToken();
       const { error } = await admin.from('convites').insert({ token, owner_id: user.id });
+      if (error && String(error.message).includes('equipe_cheia')) {
+        // dois convites criados ao mesmo tempo: o banco conta de novo com trava e barra o que passou
+        throw new UserError(`Sua equipe tem ${vagas.limite} vaga${vagas.limite > 1 ? 's' : ''}. Cancele um convite, contrate uma vaga extra (R$ 19/mês) ou mude de plano.`, 409);
+      }
       if (error) throw error;
       return json({ token });
     }
