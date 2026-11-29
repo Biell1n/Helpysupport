@@ -25,7 +25,7 @@
 
 import type Anthropic from 'npm:@anthropic-ai/sdk@^0.131.0';
 import { corsHeaders, json, UserError } from '../_shared/cors.ts';
-import { admin, configLigada, profileOf, requireUser } from '../_shared/db.ts';
+import { admin, configLigada, profileOf, requireUser, exigirTermos } from '../_shared/db.ts';
 import { precosPorOpcao, vendeOnline } from '../_shared/pedidos.ts';
 import { addUsage, anthropic, emptyUsage, logUsage, MODELS, textOf } from '../_shared/ai.ts';
 import { inicioDoMes, planOf, trialExpirado } from '../_shared/plans.ts';
@@ -1625,6 +1625,7 @@ Deno.serve(async (req) => {
 
   try {
     const user = await requireUser(req);
+    await exigirTermos(user.id);
     const body = await req.json().catch(() => ({}));
     const action = String(body.action ?? 'load');
     const assistantId: string | null = body.assistant_id || null;

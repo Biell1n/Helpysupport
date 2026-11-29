@@ -9,7 +9,7 @@
 // ============================================================
 
 import { corsHeaders, json, UserError } from '../_shared/cors.ts';
-import { admin, profileOf, requireUser } from '../_shared/db.ts';
+import { admin, profileOf, requireUser, exigirTermos } from '../_shared/db.ts';
 import { planOf, trialExpirado } from '../_shared/plans.ts';
 import { addUsage, anthropic, emptyUsage, logUsage, MODELS } from '../_shared/ai.ts';
 import { type ApiConfig, baixarCsv, consultarApi, sincronizarUrl } from '../_shared/fontes.ts';
@@ -104,6 +104,7 @@ Deno.serve(async (req) => {
 
   try {
     const user = await requireUser(req);
+    await exigirTermos(user.id);
     const body = await req.json().catch(() => ({}));
     const action = String(body.action ?? '');
 
