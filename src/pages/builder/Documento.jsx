@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Ban, ChevronDown, FileText, Lock, Plus, RotateCcw, X } from 'lucide-react';
+import { Ban, ChevronDown, FileText, Lock, Plus, RotateCcw, Sparkles, X } from 'lucide-react';
 import MenuMais from '@/components/MenuMais';
 import { Link } from 'react-router-dom';
 import { PLANS } from '@/lib/plans';
@@ -527,7 +527,7 @@ function Materiais() {
  * Seção da ficha: à vista só o que já tem conteúdo, o obrigatório e o que a IA acabou de mexer.
  * O resto (opcional vazio, "não se aplica") fica em "Mais detalhes".
  */
-function Secao({ sec }) {
+function Secao({ sec, extra = null }) {
   const b = useBuilder();
   const [mais, setMais] = useState(false);
   // o que a pessoa começou a preencher em "Mais detalhes" fica lá (senão o campo pularia de lugar no meio da digitação)
@@ -548,6 +548,7 @@ function Secao({ sec }) {
           <h2 id={`sec-${sec.key}`}>{sec.label}</h2>
           {sec.note && <p>{sec.note}</p>}
         </div>
+        {extra}
       </div>
       {campos.map((f) => <Campo key={f.key} def={f} />)}
       {listas.map((c) => <Lista key={c.key} def={c} />)}
@@ -575,6 +576,63 @@ function Secao({ sec }) {
   );
 }
 
+// quem vende: com estes modelos a Venda inteligente pode ser ligada
+const VENDE = ['produto', 'servico', 'curso', 'assinatura', 'agendamento'];
+
+/** Venda inteligente ligada: a seção com a porcentagem própria (o quanto o assistente já sabe de como vocês vendem). */
+function PainelVenda({ sec }) {
+  const b = useBuilder();
+  const [mudando, setMudando] = useState(false);
+  const pct = b.progressoVenda ?? 0;
+  const desligar = async () => {
+    setMudando(true);
+    try {
+      await b.ligarVenda(false);
+    } finally {
+      setMudando(false);
+    }
+  };
+  return (
+    <Secao
+      sec={sec}
+      extra={(
+        <div className="doc-venda-medidor">
+          <div className="meter" style={{ width: 96 }} role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Quanto o assistente já aprendeu de como vocês vendem">
+            <span style={{ width: `${pct}%` }} />
+          </div>
+          <span className="faint"><b>{pct}%</b> aprendido</span>
+          <button type="button" className="link-btn" disabled={mudando} onClick={desligar}>Desligar</button>
+        </div>
+      )}
+    />
+  );
+}
+
+/** Venda inteligente desligada: o convite, só para quem vende. */
+function VendaDesligada() {
+  const b = useBuilder();
+  const [mudando, setMudando] = useState(false);
+  const ligar = async () => {
+    setMudando(true);
+    try {
+      await b.ligarVenda(true);
+    } finally {
+      setMudando(false);
+    }
+  };
+  return (
+    <section className="doc-section doc-venda-off" aria-labelledby="sec-venda-off">
+      <div className="doc-section-head">
+        <div>
+          <h2 id="sec-venda-off"><Sparkles size={16} aria-hidden="true" /> Venda inteligente</h2>
+          <p>Para quem vende conversando: orçamento, proposta, pacote sob medida, negociação. O assistente aprende como vocês vendem e negocia dentro dos seus limites; no que não souber, chama a equipe. Preço fixo de tabela não precisa.</p>
+        </div>
+        <button type="button" className="btn btn-ghost btn-sm" disabled={mudando} onClick={ligar}>Ligar</button>
+      </div>
+    </section>
+  );
+}
+
 export default function Documento() {
   const b = useBuilder();
 
@@ -597,10 +655,13 @@ export default function Documento() {
           <PainelChamados key={sec.key} sec={sec} />
         ) : sec.key === 'agenda' ? (
           <PainelAgenda key={sec.key} />
+        ) : sec.key === 'venda' ? (
+          <PainelVenda key={sec.key} sec={sec} />
         ) : (
         <Secao key={sec.key} sec={sec} />
         ),
       )}
+      {VENDE.includes(b.modelo) && !b.vendaLigada && <VendaDesligada />}
       <NovoCampo secoes={b.schema.sections.filter((x) => SECOES_COM_CAMPO_NOVO.includes(x.key))} />
     </div>
   );

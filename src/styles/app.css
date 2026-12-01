@@ -5104,3 +5104,9 @@ a.badge { text-decoration: none; }
 .onde-ensinar > a:hover { border-color: var(--azul-forte); transform: translateY(-2px); }
 .onde-ensinar > div { background: var(--papel); border-style: dashed; }
 .onde-ensinar span { font-size: 13px; color: var(--tinta-2); line-height: 1.4; }
+
+/* Venda inteligente: medidor próprio no topo da seção e o convite quando desligada */
+.doc-venda-medidor { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 12.5px; }
+.doc-venda-off h2 { display: flex; align-items: center; gap: 6px; }
+.doc-venda-off .doc-section-head { align-items: flex-start; gap: 12px; }
+.doc-section-head:has(.doc-venda-medidor) { flex-wrap: wrap; }

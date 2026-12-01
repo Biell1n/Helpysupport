@@ -34,7 +34,7 @@ import { retomarComRetorno } from '../_shared/canal-atender.ts';
 import {
   allCollections, allFields, buildSchema, camposDoRamo, DO_RAMO, type CollectionDef, computeState, type Config,
   EMPTY_CONFIG, type FieldDef, hardenCollection, limpo, type Material, type MensagemBuilder, type Meta, missingCritical,
-  type Modelo, MODELOS, normalizeConfig, normalizeMeta, PRICE_RE, type Schema, semNoItem, slug, valueOf, VENDA_ANOTA, VENDA_NAO, VENDA_SIM, VENDE,
+  type Modelo, MODELOS, normalizeConfig, normalizeMeta, PRICE_RE, type Schema, semNoItem, slug, valueOf, VENDA_ANOTA, VENDA_NAO, VENDA_SIM, VENDA_INTELIGENTE, VENDE,
 } from '../_shared/schema.ts';
 
 type Versao = { em: string; config: Config; meta: Meta };
@@ -57,7 +57,7 @@ type Anexo = { nome: string; tipo: string; dados: string };
 
 const TIPOS_ANEXO = ['application/pdf', 'image/png', 'image/jpeg', 'image/webp', 'image/gif', 'text/plain', 'text/csv', 'text/markdown'];
 const MAX_ANEXOS = 4;
-const MAX_ANEXO_B64 = 9_000_000; // ~6,5 MB por arquivo
+const MAX_ANEXO_B64 = 9_000_000; // ~6,5 MB por arquivo (conversa do WhatsApp maior chega já cortada pelo navegador)
 const MAX_MATERIAL = 40_000; // caracteres guardados por documento
 const MAX_MATERIAIS = 6;
 
@@ -589,6 +589,30 @@ const TOOLS: Anthropic.Beta.BetaTool[] = [
     input_schema: { type: 'object', properties: { passos: { type: 'integer', description: 'Quantas mudanças voltar. Padrão 1.' } } },
   },
   {
+    name: 'venda_inteligente',
+    description:
+      'Liga ou desliga a Venda inteligente. Ligue SÓ depois que o dono aceitar. Ofereça quando o negócio vende conversando e o preço sai de orçamento, proposta ou pacote sob medida, com negociação (formatura, eventos, festas, viagens, imóveis, obras, projetos, B2B, serviço sob medida). Nunca ofereça para preço fixo de tabela (mercado, pizzaria, lanchonete, loja comum, consulta de valor fixo).',
+    input_schema: {
+      type: 'object',
+      properties: {
+        ligar: { type: 'boolean' },
+        rotulos: {
+          type: 'object',
+          description:
+            'Ao ligar: os campos base na língua deste ramo, como um analista de vendas do ramo escreveria. Chaves possíveis: venda_etapas, venda_cliente, venda_preco, negociacao, venda_objecoes, venda_equipe. Valor: { rotulo (até 40 letras), dica (até 140, com exemplo real do ramo) }. Ex. formatura: venda_preco → { rotulo: "Como sai o valor por formando", dica: "Pacote (colação, baile, culto, fotos), nº de formandos, local e data. Ex.: baile completo de R$ 2.900 a R$ 3.400" }.',
+          additionalProperties: { type: 'object', properties: { rotulo: { type: 'string' }, dica: { type: 'string' } } },
+        },
+        campos_extras: {
+          type: 'array',
+          description:
+            'Ao ligar: até 5 perguntas que todo vendedor DESTE ramo precisa saber e que os campos base não cobrem (o que define o preço e a proposta). Ex. formatura: "Tamanho de turma que vocês atendem", "Eventos e locais que vocês fazem", "Cronograma de pagamento até a formatura", "O que acontece se a turma diminuir". Ex. viagem: "Destinos e épocas", "O que está incluso". Nada genérico.',
+          items: { type: 'object', properties: { rotulo: { type: 'string' }, dica: { type: 'string' } }, required: ['rotulo'] },
+        },
+      },
+      required: ['ligar'],
+    },
+  },
+  {
     name: 'sem_mais_itens',
     description: 'A pessoa disse que a lista está completa. Para de perguntar se falta item nela.',
     input_schema: { type: 'object', properties: { lista: { type: 'string' } }, required: ['lista'] },
@@ -903,6 +927,40 @@ async function runTool(ctx: Ctx, name: string, input: Record<string, unknown>): 
       return { ok: true };
     }
 
+    case 'venda_inteligente': {
+      const ligar = input.ligar !== false;
+      if (ligar && !VENDE.includes(s.meta.business_model as Modelo)) return { erro: 'A Venda inteligente é para quem vende. Defina o negócio primeiro.' };
+      s.meta.venda_inteligente = ligar;
+      if (ligar) {
+        // sob medida para o ramo: os campos base na língua dele e as perguntas que só esse ramo tem
+        const base = VENDA_INTELIGENTE.fields.map((f) => f.key);
+        const rot = (input.rotulos && typeof input.rotulos === 'object' ? input.rotulos : {}) as Record<string, { rotulo?: string; dica?: string }>;
+        for (const [k, v] of Object.entries(rot)) {
+          if (!base.includes(k) || !v) continue;
+          const label = String(v.rotulo ?? '').trim().slice(0, 60);
+          const hint = String(v.dica ?? '').trim().slice(0, 160);
+          if (label || hint) s.meta.core_labels[k] = { ...(label ? { label } : {}), ...(hint ? { hint } : {}) };
+        }
+        const extras = Array.isArray(input.campos_extras) ? (input.campos_extras as Array<{ rotulo?: string; dica?: string }>) : [];
+        const ja = new Set([...allFields(s.schema).map((f) => f.key), ...(s.meta.extra_fields.venda ?? []).map((f) => f.key)]);
+        const novos: FieldDef[] = [];
+        for (const e of extras.slice(0, 5)) {
+          const label = String(e?.rotulo ?? '').trim().slice(0, 60);
+          if (!label) continue;
+          let key = `venda_${slug(label)}`.slice(0, 48);
+          while (ja.has(key)) key += '_2';
+          ja.add(key);
+          novos.push({ key, label, type: 'textarea', importance: 'important', hint: String(e?.dica ?? '').trim().slice(0, 160) || undefined });
+        }
+        if (novos.length) s.meta.extra_fields.venda = [...(s.meta.extra_fields.venda ?? []), ...novos].slice(0, 8);
+      }
+      rebuild();
+      touched.add('venda');
+      return ligar
+        ? { ok: true, mensagem: 'Ligada. A seção "Venda inteligente" apareceu na ficha, com a porcentagem dela. Aprenda com o dono, conversando, como vocês vendem: etapas, quem decide, como sai o preço, o que dá para negociar (até quanto e em troca de quê), objeções e o que fica com a equipe. Conversas exportadas do WhatsApp ajudam muito: sugira, uma vez.' }
+        : { ok: true, mensagem: 'Desligada. O que já foi escrito fica guardado se ligar de novo.' };
+    }
+
     case 'sem_mais_itens': {
       const k = String(input.lista);
       if (!cfg.declined.more.includes(k)) cfg.declined.more.push(k);
@@ -910,7 +968,8 @@ async function runTool(ctx: Ctx, name: string, input: Record<string, unknown>): 
     }
 
     case 'dispensar_restantes': {
-      for (const f of allFields(s.schema)) if (!valueOf(cfg, f.key) && cfg.fields[f.key]?.status !== 'ignorado') cfg.fields[f.key] = { value: '', status: 'ignorado' };
+      // a Venda inteligente tem o próprio ritmo: "dispensar o resto" da montagem não apaga o que falta aprender dela
+      for (const f of s.schema.sections.filter((x) => !x.separado).flatMap((x) => x.fields)) if (!valueOf(cfg, f.key) && cfg.fields[f.key]?.status !== 'ignorado') cfg.fields[f.key] = { value: '', status: 'ignorado' };
       for (const c of allCollections(s.schema)) {
         if ((cfg.collections[c.key]?.length ?? 0) < (c.min ?? 1) && !cfg.declined.collections.includes(c.key)) cfg.declined.collections.push(c.key);
         if (!cfg.declined.more.includes(c.key)) cfg.declined.more.push(c.key);
@@ -1130,6 +1189,11 @@ PRIMEIRO, ENTENDA O NEGÓCIO
 Assim que ficar claro o que a pessoa faz, chame definir_negocio com o modelo certo e, de preferência, desenhe o catálogo sob medida e reescreva os rótulos do núcleo na língua dela. Para quem vende, mande junto campos_do_ramo: a ficha só mostra os campos que servem para aquele ramo, com o nome que aquele ramo usa (uma pizzaria tem "Tamanhos e sabores", nunca "Tons e cores").
 Atenção ao arquétipo: quem ENSINA ou TIRA DÚVIDA de aluno é "educacional" — o catálogo não tem preço. Quem ajuda cliente com problema é "suporte".
 
+VENDA INTELIGENTE
+Se o negócio vende conversando (o preço sai de orçamento, proposta ou pacote sob medida e se negocia: formatura, eventos, viagens, imóveis, obras, projetos, B2B), ofereça uma vez, em uma frase simples: ligar a Venda inteligente, em que o assistente aprende como eles vendem e negociam e conduz a venda do mesmo jeito, dentro dos limites deles, chamando a equipe no que não souber. Ligue (venda_inteligente) só se o dono aceitar. Preço fixo de tabela não precisa disso: não ofereça.
+Ao ligar, pense como um analista de vendas daquele ramo: como esse mercado vende, o que define o preço, as etapas, quem decide, as alavancas de negociação e as objeções típicas. Mande junto rotulos (os campos base na língua do ramo, com dica de exemplo real) e campos_extras (as perguntas que só aquele ramo tem). Formatura, por exemplo: tamanho da turma, eventos e locais, cronograma de pagamento até a festa, o que acontece se a turma diminuir.
+Ligada, ela tem seção e porcentagem próprias. Aprenda conversando, como um gerente de vendas treinando um vendedor novo: pergunte pelo jeito real de vender ("como costuma ser a primeira conversa com uma turma?", "quando alguém diz que a concorrente faz mais barato, o que vocês respondem?"), não por formulário. Grave com critérios concretos: números, faixas, limites, contrapartidas ("até 7% para turma acima de 150, se fechar no mês"). Se ele falar vago ("a gente dá um desconto"), pergunte até quanto e em troca de quê. Uma ou duas perguntas por vez, precisas e do ramo, com um exemplo de resposta para facilitar ("tipo: até 5% se fechar no mês?"). O que for de negociação e de jeito de vender vai para a Venda inteligente, não para "O que ele nunca deve fazer".
+
 PENSE NO QUE O ASSISTENTE VAI PRECISAR
 Antes de cada pergunta, imagine o assistente atendendo de verdade e pergunte o que ele não saberia responder. Uma loja precisa dos produtos, e cada produto precisa de preço, descrição e variações. Uma clínica precisa dos procedimentos com duração e valor. Um professor precisa da série dos alunos, do conteúdo e de como ensinar.
 Cobre cada item: se a pessoa listou cinco produtos e deu preço de três, peça o preço dos outros dois pelo nome. Item sem dado obrigatório é uma resposta que o assistente não vai saber dar.
@@ -1264,6 +1328,12 @@ function docState(s: Session): string {
       if (list.length > 40) linhas.push(`    … e mais ${list.length - 40}`);
     }
   }
+  // ligada pela ficha (botão), ainda com os campos genéricos: o construtor deixa sob medida antes de perguntar
+  if (s.meta.venda_inteligente && !(s.meta.extra_fields.venda ?? []).length && !VENDA_INTELIGENTE.fields.some((f) => s.meta.core_labels[f.key])) {
+    linhas.push('\nA Venda inteligente foi ligada pela ficha e ainda está genérica: chame venda_inteligente com ligar=true, rotulos e campos_extras deste ramo antes de perguntar sobre ela.');
+  } else if (!s.meta.venda_inteligente && VENDE.includes(s.meta.business_model as Modelo)) {
+    linhas.push('\nVenda inteligente: desligada (ofereça uma vez se este negócio vende negociando; o dono também pode ligar pela ficha).');
+  }
   return `ESTADO ATUAL DO DOCUMENTO\n${linhas.join('\n')}`;
 }
 
@@ -1291,11 +1361,77 @@ function blocoDoAnexo(a: Anexo): Anthropic.Beta.BetaContentBlockParam {
   if (a.tipo.startsWith('image/')) {
     return { type: 'image', source: { type: 'base64', media_type: a.tipo as 'image/png', data: a.dados } };
   }
-  return { type: 'text', text: `Conteúdo do arquivo "${a.nome}":\n${textoDoAnexo(a)}` };
+  const t = textoDoAnexo(a);
+  return { type: 'text', text: `Conteúdo do arquivo "${a.nome}"${t.length > MAX_MATERIAL ? ` (só o começo: ${MAX_MATERIAL} de ${t.length} caracteres)` : ''}:\n${t.slice(0, MAX_MATERIAL)}` };
 }
 
 function textoDoAnexo(a: Anexo) {
   return new TextDecoder().decode(Uint8Array.from(atob(a.dados), (c) => c.charCodeAt(0)));
+}
+
+// ------------------------------------------------------------
+// Conversas exportadas do WhatsApp ("Exportar conversa"): o jeito de vender do dono.
+// Não viram material (têm dados de clientes e custariam caro em cada atendimento):
+// uma leitura só, com o modelo barato, tira dali como a empresa atende e negocia,
+// e o construtor usa isso para preencher a ficha, confirmando com o dono.
+// ------------------------------------------------------------
+// Android: "12/03/2025 14:05 - Nome: texto" · iPhone: "[12/03/25, 14:05:33] Nome: texto"
+const LINHA_ZAP = /^[\u200e\u200f]?\[?(\d{1,2}\/\d{1,2}\/\d{2,4}),?\s+(\d{1,2}:\d{2})(?::\d{2})?(?:\s?[ap]\.?\s?m\.?)?\]?\s*(?:-\s*)?([^:\n]{1,60}):\s(.*)$/i;
+const RUIDO_ZAP = /^[\u200e\s]*(<m[íi]dia oculta>|<arquivo de m[íi]dia oculto>|mensagem apagada|esta mensagem foi apagada|voc[êe] apagou esta mensagem|imagem ocultada|[áa]udio ocultado|v[íi]deo omitido|figurinha omitida|image omitted|audio omitted|video omitted|sticker omitted|<media omitted>|null)$/i;
+const MAX_ZAP = 60_000; // caracteres da parte mais recente que vão para a leitura (~15 mil tokens)
+
+function semDadosPessoais(t: string) {
+  return t
+    .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '[e-mail]')
+    .replace(/\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b/g, '[documento]')
+    .replace(/\+?\d[\d\s().-]{8,}\d/g, (x) => (x.replace(/\D/g, '').length >= 10 ? '[telefone]' : x))
+    .replace(/https?:\/\/\S+/g, '[link]');
+}
+
+/** Se o texto é uma conversa exportada do WhatsApp, devolve as mensagens (mais recentes, sem dados pessoais). */
+function conversaDoWhatsapp(texto: string): { mensagens: number; texto: string } | null {
+  const linhas = texto.split(/\r?\n/);
+  if (linhas.slice(0, 80).filter((l) => LINHA_ZAP.test(l)).length < 4) return null;
+  const msgs: string[] = [];
+  for (const l of linhas) {
+    const m = l.match(LINHA_ZAP);
+    if (m) {
+      if (!RUIDO_ZAP.test(m[4].trim())) msgs.push(`${semDadosPessoais(m[3].trim())}: ${semDadosPessoais(m[4].trim())}`);
+    } else if (msgs.length && l.trim() && !RUIDO_ZAP.test(l.trim())) {
+      msgs[msgs.length - 1] += ' ' + semDadosPessoais(l.trim());
+    }
+  }
+  if (msgs.length < 4) return null;
+  let corpo = '';
+  for (let i = msgs.length - 1; i >= 0 && corpo.length + msgs[i].length < MAX_ZAP; i--) corpo = msgs[i] + '\n' + corpo;
+  return { mensagens: msgs.length, texto: corpo };
+}
+
+async function lerConversaDoWhatsapp(nome: string, zap: { mensagens: number; texto: string }, usage: ReturnType<typeof emptyUsage>) {
+  const res = await anthropic.messages.create({
+    model: MODELS.atendimento,
+    max_tokens: 2500,
+    output_config: { effort: 'low' },
+    messages: [{
+      role: 'user',
+      content:
+        `Abaixo estão conversas reais de WhatsApp de uma empresa com clientes, exportadas pelo dono para ensinar um assistente a atender do jeito dele.\n` +
+        `Descubra quem fala pela empresa (quem passa preço, condição e explica o serviço) e escreva, em português, como essa empresa atende e vende. Seções curtas:\n` +
+        `1. O que vendem e os preços ou faixas que aparecem (com o que faz o preço mudar).\n` +
+        `2. Como conduzem a venda: etapas e o que perguntam para entender o cliente.\n` +
+        `3. Negociação: descontos, parcelas, brindes e condições que já deram, em que situação, em troca de quê e com que limite; o que recusaram.\n` +
+        `4. Objeções comuns e como responderam.\n` +
+        `5. Jeito de falar: tom, expressões, emojis.\n` +
+        `6. O que passam para outra pessoa, reunião ou contrato.\n` +
+        `Só o que aparece nas conversas, sem inventar; se algo não aparece, pule. Nunca escreva nome, telefone, e-mail ou outro dado de cliente. No máximo 3500 caracteres.\n\n` +
+        `<conversas>\n${zap.texto}\n</conversas>`,
+    }],
+  });
+  addUsage(usage, res.usage);
+  const resumo = textOf(res.content as Array<{ type: string; text?: string }>).trim().slice(0, 4000);
+  return `O dono mandou conversas exportadas do WhatsApp ("${nome}", ${zap.mensagens} mensagens; telefones e e-mails removidos; o arquivo não fica guardado). ` +
+    `Leitura automática de como a empresa atende e vende:\n${resumo}\n\n` +
+    `Use isto para preencher a ficha. Se a conversa mostra venda negociada e a Venda inteligente está desligada, ofereça ligá-la; ligada, use isto para preencher a seção dela. Preços, descontos e limites tirados de conversas antigas podem ter mudado: confirme com o dono antes de dar como certos, numa pergunta curta.`;
 }
 
 /**
@@ -1430,6 +1566,10 @@ async function chat(s: Session, userText: string, ctx: Ctx, anexos: Anexo[] = []
       if (ehPlanilha(a)) {
         const resumo = await planilhaParaTabela(ctx, a);
         if (resumo) return { bloco: { type: 'text', text: resumo } as Anthropic.Beta.BetaContentBlockParam, material: null };
+      }
+      if (a.tipo.startsWith('text/')) {
+        const zap = conversaDoWhatsapp(textoDoAnexo(a));
+        if (zap) return { bloco: { type: 'text', text: await lerConversaDoWhatsapp(a.nome, zap, usageMateriais) } as Anthropic.Beta.BetaContentBlockParam, material: null };
       }
       const m = await virarMaterial(a, usageMateriais);
       const { completo, ...material } = m;
@@ -1707,6 +1847,17 @@ Deno.serve(async (req) => {
       s.meta.business_model = modelo;
       if (body.ramo) s.meta.ramo = String(body.ramo).slice(0, 80);
       s.meta.catalogo = null;
+      await saveSession(s);
+      return json(sessionPayload(s));
+    }
+
+    if (action === 'venda_inteligente') {
+      // ligar/desligar pela ficha, sem IA
+      const s = await loadSession(user.id, assistantId);
+      const ligar = !!body.ligar;
+      if (ligar && !VENDE.includes(s.meta.business_model as Modelo)) throw new UserError('A Venda inteligente é para quem vende.');
+      s.meta.venda_inteligente = ligar;
+      s.schema = buildSchema(s.meta, s.config);
       await saveSession(s);
       return json(sessionPayload(s));
     }

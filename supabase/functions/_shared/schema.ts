@@ -28,6 +28,8 @@ export const VENDA_SIM = 'Sim, manda o link de pagamento';
 /** Vende pelo chat sem cobrar: o assistente anota o pedido e a equipe finaliza (não precisa da Carteira). */
 export const VENDA_ANOTA = 'Anota o pedido e a equipe finaliza';
 export const COBRA_NAO = 'Não, paga no dia';
+/** Horário sem custo (reunião, visita, avaliação gratuita): nada a pagar, nem no dia. */
+export const COBRA_GRATIS = 'Não, é gratuito';
 export const COBRA_TOTAL = 'Sim, o valor do serviço';
 export const COBRA_SINAL = 'Sim, só um sinal';
 
@@ -70,6 +72,8 @@ export interface Section {
   fields: FieldDef[];
   collections: CollectionDef[];
   dynamic?: boolean;
+  /** tem o próprio progresso (Venda inteligente): não entra na porcentagem da montagem */
+  separado?: boolean;
 }
 
 export interface Schema {
@@ -119,6 +123,8 @@ export interface Meta {
   campos_ramo?: Record<string, boolean>;
   /** o construtor já foi lembrado de dizer quais campos do ramo servem */
   ramo_cobrado?: boolean;
+  /** Venda inteligente ligada: o assistente aprende como a empresa vende e negocia dentro dos critérios dela */
+  venda_inteligente?: boolean;
   ask_counts: Record<string, number>;
   ask_turnos: Record<string, number>;
   turno: number;
@@ -283,7 +289,7 @@ const CORE_TAIL: Section[] = [
       },
       {
         key: 'agenda_pagamento', label: 'Cobrar para marcar?', type: 'select', importance: 'optional',
-        options: [COBRA_NAO, COBRA_TOTAL, COBRA_SINAL],
+        options: [COBRA_GRATIS, COBRA_NAO, COBRA_TOTAL, COBRA_SINAL],
         hint: 'Com cobrança, o assistente manda um link de pagamento e o horário fica guardado por 30 minutos. Pagou, confirma sozinho. Precisa ativar a Carteira.',
         depende: { campo: 'usar_agenda', valores: ['Sim, marca sozinho', 'Sim, mas eu confirmo'], estrito: true },
       },
@@ -389,6 +395,27 @@ const OPERACAO: Record<string, FieldDef[]> = {
   servico: [
     { key: 'agendamento_como', label: 'Como o cliente contrata', type: 'textarea', importance: 'important', hint: 'Orçamento, agendamento, prazo até começar' },
   ],
+};
+
+/**
+ * Venda inteligente: para quem vende conversando (orçamento, proposta, pacote sob medida,
+ * negociação). Liga só quando faz sentido para o negócio; preço fixo de tabela não precisa.
+ * Tem o próprio progresso: é o quanto o assistente já sabe de como a empresa vende.
+ */
+export const VENDA_INTELIGENTE: Section = {
+  key: 'venda',
+  label: 'Venda inteligente',
+  note: 'Como vocês vendem e negociam. O assistente conduz a conversa do mesmo jeito e, no que não souber, chama a equipe.',
+  separado: true,
+  fields: [
+    { key: 'venda_etapas', label: 'Como a venda acontece', type: 'textarea', importance: 'important', hint: 'Do primeiro contato ao fechamento: o que vocês perguntam, quando mandam proposta, se tem reunião, como fecha.' },
+    { key: 'venda_cliente', label: 'Quem compra e quem decide', type: 'textarea', importance: 'important', hint: 'Quem costuma chamar, quem decide e quem paga. Ex.: a comissão escolhe, os pais pagam.' },
+    { key: 'venda_preco', label: 'Como sai o preço', type: 'textarea', importance: 'important', hint: 'O que faz o valor mudar e as faixas de preço. Ex.: por pessoa, cai com grupo maior; pacote completo de R$ X a R$ Y.' },
+    { key: 'negociacao', label: 'O que dá para negociar', type: 'textarea', importance: 'important', hint: 'O que o assistente pode ceder sozinho (desconto, parcelas, brinde), até quanto e em troca de quê.' },
+    { key: 'venda_objecoes', label: 'Objeções e como vocês respondem', type: 'textarea', importance: 'important', hint: '"Tá caro", "a outra faz mais barato", "vou pensar": o que vocês costumam responder.' },
+    { key: 'venda_equipe', label: 'O que fica com a equipe', type: 'textarea', importance: 'important', hint: 'O que só uma pessoa resolve. Ex.: assinar contrato, desconto acima do limite, reunião presencial.' },
+  ],
+  collections: [],
 };
 
 /**
@@ -618,6 +645,7 @@ export function buildSchema(metaIn: Partial<Meta>, config?: Config): Schema {
       ...CORE_HEAD.map(prep),
       prep(operacao),
       ...(catalogo ? [prep(catalogo)] : []),
+      ...(meta.venda_inteligente && model && VENDE.includes(model) ? [prep(VENDA_INTELIGENTE)] : []),
       ...CORE_TAIL.map(prep),
     ],
   };

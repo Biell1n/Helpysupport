@@ -51,11 +51,17 @@ export function computeState(schema, rawConfig) {
   let done = 0;
   let total = 0;
 
+  // seção com progresso próprio (Venda inteligente): não pesa na montagem nem trava o publicar
+  const separadas = (schema?.sections || []).filter((x) => x.separado);
+  const camposSeparados = new Set(separadas.flatMap((x) => (x.fields || []).map((f) => f.key)));
   for (const f of flatFields(schema)) {
+    if (camposSeparados.has(f.key)) continue;
     total++;
     if (isFilled(cfg.fields[f.key])) done++;
     else missing[bucket(f.importance)].push(f.key);
   }
+  const vendaCampos = separadas.flatMap((x) => x.fields || []);
+  const vendaFeitos = vendaCampos.filter((f) => isFilled(cfg.fields[f.key])).length;
 
   for (const c of flatCollections(schema)) {
     const declined = cfg.declined.collections.includes(c.key);
@@ -78,6 +84,7 @@ export function computeState(schema, rawConfig) {
 
   return {
     progress: total === 0 ? 0 : Math.round((done / total) * 100),
+    progressoVenda: vendaCampos.length ? Math.round((vendaFeitos / vendaCampos.length) * 100) : null,
     missing,
     incomplete,
     ready: missing.critical.length === 0 && total > 0,
