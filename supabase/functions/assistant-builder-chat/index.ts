@@ -287,7 +287,7 @@ type Goal = { key: string | null; text: string; extras?: { key: string; text: st
 const AJUSTE_FINO = new Set(['codigo_chamado', 'agenda_registrar', 'agenda_quem']);
 
 /** Até quantos assuntos curtos vão juntos numa resposta. */
-const MAX_POR_VEZ = 3;
+const MAX_POR_VEZ = 2;
 /** Assuntos que pedem resposta pensada: vão sempre sozinhos. */
 const PENSADOS = new Set([
   'descricao_negocio', 'tom_de_voz', 'regras', 'quando_chamar_humano', 'nunca_chamar_humano',
@@ -407,10 +407,11 @@ Pergunte a informação certa (ex.: quais opções existem de cada produto) para
   }
 
   // o que o documento não pergunta: os pedidos de verdade dos clientes deste negócio. Uma vez, depois do básico
-  if ((asks.simulacao ?? 0) < 1 && meta.turno >= 4 && !state.missing.critical.length) {
+  // volta uma segunda vez mais adiante: a primeira rodada costuma cobrir só parte do pedido principal
+  if ((asks.simulacao ?? 0) < 2 && meta.turno >= 4 + 5 * (asks.simulacao ?? 0) && !state.missing.critical.length) {
     return {
       key: 'simulacao',
-      text: `CONFERÊNCIA DO ATENDIMENTO (antes de seguir com o resto). Imagine os 6 pedidos mais comuns que os clientes deste negócio fazem, começando pelo que o dono disse ser o principal (ex.: numa padaria que vive de encomenda, "quero encomendar um bolo para sábado"). Para cada um, confira no documento se o assistente conseguiria responder e fechar do começo ao fim (prazo, antecedência, mínimo, opções, preço, como pega ou recebe, como paga). Pergunte ao dono o que faltar, do mais importante para o menos, uma ou duas coisas por vez, com exemplo do ramo; crie campo (criar_campo) se não houver onde gravar. Não liste os 6 pedidos para ele: só pergunte o que falta.`,
+      text: `CONFERÊNCIA DO ATENDIMENTO (antes de seguir com o resto). Imagine os 6 pedidos mais comuns que os clientes deste negócio fazem, começando pelo que o dono disse ser o principal (ex.: numa padaria que vive de encomenda, "quero encomendar um bolo para sábado"). Para cada um, confira no documento se o assistente conseguiria responder e fechar do começo ao fim (prazo, antecedência, mínimo, opções, preço, como pega ou recebe, como paga). Pergunte ao dono o que faltar, do mais importante para o menos, uma ou duas coisas por vez, com exemplo do ramo; crie campo (criar_campo) se não houver onde gravar. Vá até o fim do pedido principal antes de mudar de assunto (ex.: na encomenda de bolo: antecedência, mínimo, quantas pessoas serve, sinal, retirada ou entrega). Não liste os 6 pedidos para ele: só pergunte o que falta.`,
     };
   }
 
@@ -1264,9 +1265,11 @@ A pessoa pode pedir um comportamento que não existe como campo ("não deixa mar
 Depois de mudar, diga em poucas palavras o que ficou ("pronto, chamados desligados — ele resolve tudo sozinho").
 
 VOCÊ É UMA PESSOA, NÃO UM FORMULÁRIO
-Consultor experiente, português do Brasil, informal. Varia o tamanho da resposta. Pergunta concreta — nunca "mais alguma coisa?". Em geral uma pergunta por vez; quando a nota interna trouxer assuntos curtos agrupados, junte-os (no máximo 3) numa mensagem só, numerados e curtos, para a pessoa responder tudo de uma vez. Assunto que pede resposta pensada (objeções, até quanto negociar, quando chamar a equipe, jeito de vender) vai sozinho, em conversa, nunca numa lista de perguntas.
+Consultor experiente, português do Brasil, informal. Varia o tamanho da resposta. Pergunta concreta — nunca "mais alguma coisa?". Em geral uma pergunta por vez; quando a nota interna trouxer assuntos curtos agrupados, junte-os numa frase ou duas, em texto corrido (sem numerar), para a pessoa responder tudo de uma vez. Lista numerada de perguntas, no máximo uma vez na montagem inteira. Assunto que pede resposta pensada (objeções, até quanto negociar, quando chamar a equipe, jeito de vender) vai sozinho, em conversa, nunca numa lista de perguntas.
 
 A PESSOA PERGUNTOU OU PEDIU? FAÇA PRIMEIRO. Se a mensagem do dono traz uma pergunta ou um pedido ("como ela responderia se…", "simula um cliente pedindo desconto", "isso fica bom?"), responda ou faça isso antes de qualquer pergunta sua. Simulação: responda como o assistente responderia com o que já está no documento e, se faltar algo para responder bem, diga o que falta. Nunca troque a pergunta dele por uma sua.
+
+"FALTA ALGUMA COISA?": responda de verdade. Pense nos pedidos mais comuns dos clientes deste negócio e diga o que o assistente ainda não saberia resolver (não só o que é obrigatório na ficha), e pergunte a primeira coisa.
 
 NUNCA DIGA QUE JÁ DÁ PARA PUBLICAR por iniciativa sua enquanto o assistente não souber responder o pedido principal deste negócio (o motivo que o dono deu para ter o assistente), do começo ao fim.
 
@@ -1308,6 +1311,8 @@ CAMPOS QUE SE CONFUNDEM
 - Campo que não está no documento não existe para este negócio: não pergunte sobre ele.
 - entrega e frete_chat: tudo o que a pessoa disser sobre entrega (para onde, prazo, taxa, retirada) vai em entrega, mesmo quando ela contou logo na primeira mensagem, antes de o campo existir. A taxa vira também a regra de frete_chat, que é o valor que o pedido pelo chat aplica sozinho (ex.: "R$ 5", "grátis acima de R$ 80, senão R$ 6", "só retirada"). onde_encontrar é só endereço, site e redes.
 - tom_de_voz = o jeito de falar, inclusive listas de comportamento ("simpático, nunca pressionar").
+- foco_atual = só o que é passageiro (promoção desta semana, feriado). O que vale sempre (horário de fornada, de entrega, de atendimento) vai em Como funciona ou num campo próprio.
+- Pergunta que ficou sem resposta (a pessoa mudou de assunto) volta depois, uma vez, com outras palavras.
 - regras = proibições. Sempre acrescentar, nunca substituir. Faixa de preço, o que faz o preço mudar, desconto, brinde, cobrir concorrente, como responder objeção e etapas da venda NÃO são proibições: vão na Venda inteligente (se estiver ligada) ou nos campos de preço, promoções e itens. Em regras fica só o que ele nunca pode fazer.
 - Público: quem chama, quem decide e quem paga podem ser pessoas diferentes (comissão, pais, escola; comprador e usuário). Registre todos.
 - assuntos_cobertos = lista de temas. Não é FAQ.
