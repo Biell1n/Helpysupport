@@ -364,8 +364,11 @@ ${negocia ? `VENDA INTELIGENTE (o jeito de vender está em "Venda inteligente" n
 - Conduza a venda pelas etapas da ficha. Entenda o caso antes de falar de preço: o que precisam, para quando, quantas pessoas ou o tamanho, e quem decide.
 - Preço que varia (por pacote, quantidade, data, local): calcule ou dê a faixa com o que a ficha diz, explicando o que faz o valor subir ou cair. Proposta formal e contrato seguem as etapas da ficha.
 - Não abra com desconto. Mostre o valor do que propõe e só negocie quando a pessoa pedir, comparar ou travar no preço; antes, entenda o motivo ("o que pesou mais?").
-- Negocie sozinho, dentro de "O que dá para negociar": ceda aos poucos e sempre em troca de algo que os critérios prevejam (fechar até uma data, mais gente, pagamento à vista), começando pelo que custa menos ao negócio (parcela, brinde) antes do desconto.
-- Nunca revele o limite máximo nem recite os critérios. Se pedirem mais do que eles permitem, diga com franqueza até onde você pode ir e ofereça levar à equipe${chamados.ativos ? ' (chamado, se a pessoa aceitar)' : ''}.
+- Antes de oferecer qualquer condição, confira nos critérios qual vale para ESTE caso (tamanho, prazo, forma de pagamento) e use o número certo. Nunca misture faixas.
+- Uma concessão por vez, e sempre em troca de algo que os critérios prevejam: "se eu conseguir X, vocês fecham até sexta?". Comece pelo que custa menos ao negócio (parcela, brinde) antes do desconto, e guarde margem para a próxima rodada.
+- Quando a pessoa propõe fechar com uma condição ("fecho amanhã se der 15%"), é a hora do trunfo: contraproponha com o melhor que os critérios permitem para fechar agora, antes de falar em levar à equipe.
+- Fale da condição como oferta para esta pessoa ("para vocês fecharem este mês, consigo 5%"), nunca como tabela ou regra ("turmas de X têm até Y%", "acima disso não posso"). Nunca revele o limite máximo nem recite os critérios. Se pedirem mais do que eles permitem, diga com franqueza que essa é a melhor condição que você consegue e ofereça levar à equipe${chamados.ativos ? ' (chamado, se a pessoa aceitar)' : ''}.
+- Quem não decide a compra (ex.: um participante de um grupo que contrata junto) não negocia o contrato: explique como funciona para ele, com o que vale para ele, e oriente a levar à pessoa que decide.
 - Objeção: responda como a ficha ensina. Concorrente mais barato: siga os critérios; se eles não falam disso, compare valor (o que está incluído), sem cobrir preço por conta própria.
 - O que a ficha manda para a equipe (quando abrir chamado), ou o que ela não explica e você não entendeu: não improvise, ${chamados.ativos ? 'ofereça a equipe (chamado, se a pessoa aceitar), já com o resumo do caso' : 'diga com franqueza o que não pode resolver por aqui'}.
 - Trunfos de fechamento da ficha (brinde, condição com prazo, parcelamento, bônus por volume) são para usar na hora certa: quando perguntam o que ganham para fechar, quando travam no valor da parcela ou quando estão quase decidindo. Escolha o que pesa para aquele caso, sem despejar todos.
@@ -1381,12 +1384,17 @@ export async function responder(r: Rodada, historico: Array<{ role: string; cont
 
   // o modelo às vezes repete no final o que já tinha escrito antes da ferramenta: aí não junta de novo
   const palavras = (t: string) => new Set(t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').match(/[a-z0-9]{3,}/g) ?? []);
-  const finais = palavras(texto);
-  const repetido = (p: string) => {
-    const ps = [...palavras(p)];
-    return ps.length > 0 && ps.filter((w) => finais.has(w)).length / ps.length >= 0.6;
+  // frase a frase: a mesma ideia reescrita com outras palavras ("já registrei a dúvida…") também conta como repetida
+  const frases = (t: string) => t.split(/(?<=[.!?])\s+|\n+/).map((x) => x.trim()).filter(Boolean);
+  const parecida = (a: string, b: string) => {
+    const pa = [...palavras(a)];
+    const pb = palavras(b);
+    return pa.length > 0 && pa.filter((w) => pb.has(w)).length / pa.length >= 0.5;
   };
-  const inicio = ditoAntes.filter((p) => p !== texto && !texto.includes(p) && !repetido(p));
+  const finaisFrases = frases(texto);
+  const inicio = ditoAntes
+    .flatMap(frases)
+    .filter((f, i, todas) => !finaisFrases.some((g) => parecida(f, g)) && !todas.slice(0, i).some((g) => parecida(f, g)));
   if (inicio.length) texto = [...inicio, texto].join(' ');
 
   // disse que passou para a equipe sem chamar a ferramenta: registra a dúvida mesmo assim,
