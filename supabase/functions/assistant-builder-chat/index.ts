@@ -604,7 +604,7 @@ const TOOLS: Anthropic.Beta.BetaTool[] = [
         rotulos: {
           type: 'object',
           description:
-            'Ao ligar: os campos base na língua deste ramo, como um analista de vendas do ramo escreveria. Chaves possíveis: venda_etapas, venda_cliente, venda_preco, negociacao, venda_objecoes, venda_equipe. Valor: { rotulo (até 40 letras), dica (até 140, com exemplo real do ramo) }. Ex. formatura: venda_preco → { rotulo: "Como sai o valor por formando", dica: "Pacote (colação, baile, culto, fotos), nº de formandos, local e data. Ex.: baile completo de R$ 2.900 a R$ 3.400" }.',
+            'Ao ligar: os campos base na língua deste ramo, como um analista de vendas do ramo escreveria. Chaves possíveis: venda_etapas, venda_cliente, venda_preco, negociacao, venda_objecoes. Valor: { rotulo (até 40 letras), dica (até 140, com exemplo real do ramo) }. Ex. formatura: venda_preco → { rotulo: "Como sai o valor por formando", dica: "Pacote (colação, baile, culto, fotos), nº de formandos, local e data. Ex.: baile completo de R$ 2.900 a R$ 3.400" }.',
           additionalProperties: { type: 'object', properties: { rotulo: { type: 'string' }, dica: { type: 'string' } } },
         },
         campos_extras: {
@@ -962,7 +962,7 @@ async function runTool(ctx: Ctx, name: string, input: Record<string, unknown>): 
       rebuild();
       touched.add('venda');
       return ligar
-        ? { ok: true, mensagem: 'Ligada. A seção "Venda inteligente" apareceu na ficha, com a porcentagem dela. Aprenda com o dono, conversando, como vocês vendem: etapas, quem decide, como sai o preço, o que dá para negociar (até quanto e em troca de quê), objeções e o que fica com a equipe. Conversas exportadas do WhatsApp ajudam muito: sugira, uma vez.' }
+        ? { ok: true, mensagem: 'Ligada. A seção "Venda inteligente" apareceu na ficha, com a porcentagem dela. Aprenda com o dono, conversando, como vocês vendem: etapas, quem decide, como sai o preço, o que dá para negociar (até quanto e em troca de quê) e as objeções. O que só uma pessoa resolve vai em quando abrir chamado. Conversas exportadas do WhatsApp ajudam muito: sugira, uma vez.' }
         : { ok: true, mensagem: 'Desligada. O que já foi escrito fica guardado se ligar de novo.' };
     }
 
@@ -1260,6 +1260,10 @@ Consultor experiente, português do Brasil, informal. Varia o tamanho da respost
 
 A PESSOA PERGUNTOU OU PEDIU? FAÇA PRIMEIRO. Se a mensagem do dono traz uma pergunta ou um pedido ("como ela responderia se…", "simula um cliente pedindo desconto", "isso fica bom?"), responda ou faça isso antes de qualquer pergunta sua. Simulação: responda como o assistente responderia com o que já está no documento e, se faltar algo para responder bem, diga o que falta. Nunca troque a pergunta dele por uma sua.
 
+"PODE PUBLICAR", "TÁ BOM ASSIM", "É ISSO": a montagem acabou. Não faça mais perguntas. Em até duas frases diga o que ficou no padrão (o que ele pode mudar depois) e que é só clicar em Publicar.
+
+NÃO DECIDA CONTRA O QUE ELE DISSE. Se o dono contou que o assistente faz algo (ex.: "ela marca a reunião"), não desligue nem escolha sozinho o contrário: ligue o que for preciso ou pergunte.
+
 AJUSTE FINO NÃO É INTERROGATÓRIO. Senha para abrir chamado, registrar agendamento em Dados, quem pode marcar, antecedência mínima e outros detalhes técnicos: não pergunte um por um. Fique com o padrão sensato para aquele negócio e, perto do fim, diga em uma ou duas frases o que ficou no padrão e que ele muda quando quiser. Pergunte só o que muda o atendimento de verdade.
 
 REAJA ANTES DE PERGUNTAR. Toda resposta começa reconhecendo o que a pessoa acabou de dizer, mostrando que você leu:
@@ -1341,6 +1345,9 @@ function docState(s: Session): string {
       if (list.length > 40) linhas.push(`    … e mais ${list.length - 40}`);
     }
   }
+  for (const l of s.meta.leituras_zap ?? []) {
+    linhas.push(`\nConversa do WhatsApp que o dono mandou ("${l.nome}"), resumo já sem dados pessoais. É fonte: confira se tudo o que serve está no documento antes de perguntar algo que já está aqui.\n${l.resumo}`);
+  }
   // ligada pela ficha (botão), ainda com os campos genéricos: o construtor deixa sob medida antes de perguntar
   if (s.meta.venda_inteligente && !(s.meta.extra_fields.venda ?? []).length && !VENDA_INTELIGENTE.fields.some((f) => s.meta.core_labels[f.key])) {
     linhas.push('\nA Venda inteligente foi ligada pela ficha e ainda está genérica: chame venda_inteligente com ligar=true, rotulos e campos_extras deste ramo antes de perguntar sobre ela.');
@@ -1398,6 +1405,7 @@ function semDadosPessoais(t: string) {
     .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '[e-mail]')
     .replace(/\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b/g, '[documento]')
     .replace(/\+?\d[\d\s().-]{8,}\d/g, (x) => (x.replace(/\D/g, '').length >= 10 ? '[telefone]' : x))
+    .replace(/\b9?\d{4}-\d{4}\b/g, '[telefone]') // celular sem DDD (9 9876-5432)
     .replace(/https?:\/\/\S+/g, '[link]');
 }
 
@@ -1436,7 +1444,7 @@ async function lerConversaDoWhatsapp(nome: string, zap: { mensagens: number; tex
         `4. Objeções comuns e como responderam.\n` +
         `5. Jeito de falar: tom, expressões, emojis.\n` +
         `6. O que passam para outra pessoa, reunião ou contrato.\n` +
-        `Só o que aparece nas conversas, sem inventar; se algo não aparece, pule. Nunca escreva nome, telefone, e-mail ou outro dado de cliente. No máximo 3500 caracteres.\n\n` +
+        `Só o que aparece nas conversas, sem inventar; se algo não aparece, pule. Escreva como critério geral da empresa, não como caso de um cliente: nunca cite nome, turma, curso, escola, empresa ou cidade de um cliente, nem telefone ou e-mail ("para fechar no mês já deram até 7%", não "a turma de medicina ganhou 7%"). Se algo aconteceu uma vez só, diga que foi uma vez. No máximo 3500 caracteres.\n\n` +
         `<conversas>\n${zap.texto}\n</conversas>`,
     }],
   });
@@ -1444,7 +1452,7 @@ async function lerConversaDoWhatsapp(nome: string, zap: { mensagens: number; tex
   const resumo = textOf(res.content as Array<{ type: string; text?: string }>).trim().slice(0, 4000);
   return `O dono mandou conversas exportadas do WhatsApp ("${nome}", ${zap.mensagens} mensagens; telefones e e-mails removidos; o arquivo não fica guardado). ` +
     `Leitura automática de como a empresa atende e vende:\n${resumo}\n\n` +
-    `Use isto para preencher a ficha. Se a conversa mostra venda negociada e a Venda inteligente está desligada, ofereça ligá-la; ligada, use isto para preencher a seção dela. Preços, descontos e limites tirados de conversas antigas podem ter mudado: confirme com o dono antes de dar como certos, numa pergunta curta.`;
+    `Grave AGORA, nesta resposta, tudo o que serve, em todos os campos que couberem (catálogo e faixas, formas de pagamento, etapas, negociação, objeções, perguntas frequentes): este resumo fica disponível nas próximas mensagens, mas não deixe nada para depois. Se a conversa mostra venda negociada e a Venda inteligente está desligada, ofereça ligá-la. Depois de gravar, liste em poucas linhas os valores e limites que vieram das conversas ("Pix com 4%, até 7% para fechar no mês…") e pergunte se ainda valem hoje. Nunca grave caso de um cliente específico, só o critério.`;
 }
 
 /**
@@ -1594,7 +1602,12 @@ async function chat(s: Session, userText: string, ctx: Ctx, anexos: Anexo[] = []
       }
       if (a.tipo.startsWith('text/')) {
         const zap = conversaDoWhatsapp(textoDoAnexo(a));
-        if (zap) return { bloco: { type: 'text', text: await lerConversaDoWhatsapp(a.nome, zap, usageMateriais) } as Anthropic.Beta.BetaContentBlockParam, material: null };
+        if (zap) {
+          const texto = await lerConversaDoWhatsapp(a.nome, zap, usageMateriais);
+          // fica para as próximas mensagens (só o resumo, sem dados pessoais): o construtor não pode esquecer o que leu
+          s.meta.leituras_zap = [...(s.meta.leituras_zap ?? []), { nome: a.nome.slice(0, 120), resumo: texto.slice(0, 5000) }].slice(-3);
+          return { bloco: { type: 'text', text: texto } as Anthropic.Beta.BetaContentBlockParam, material: null };
+        }
       }
       const m = await virarMaterial(a, usageMateriais);
       const { completo, ...material } = m;
