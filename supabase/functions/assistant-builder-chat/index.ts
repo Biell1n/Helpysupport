@@ -34,7 +34,7 @@ import { retomarComRetorno } from '../_shared/canal-atender.ts';
 import {
   allCollections, allFields, buildSchema, camposDoRamo, DO_RAMO, type CollectionDef, computeState, type Config,
   EMPTY_CONFIG, type FieldDef, hardenCollection, limpo, type Material, type MensagemBuilder, type Meta, missingCritical,
-  type Modelo, MODELOS, normalizeConfig, normalizeMeta, PRICE_RE, type Schema, semNoItem, slug, valueOf, VENDA_ANOTA, VENDA_NAO, VENDA_SIM, VENDE,
+  type Modelo, MODELOS, normalizeConfig, normalizeMeta, PRICE_RE, type Schema, semNoItem, slug, valueOf, VENDA_ANOTA, VENDA_NAO, VENDA_SIM, VENDA_INTELIGENTE, VENDE,
 } from '../_shared/schema.ts';
 
 type Versao = { em: string; config: Config; meta: Meta };
@@ -592,7 +592,25 @@ const TOOLS: Anthropic.Beta.BetaTool[] = [
     name: 'venda_inteligente',
     description:
       'Liga ou desliga a Venda inteligente. Ligue SÓ depois que o dono aceitar. Ofereça quando o negócio vende conversando e o preço sai de orçamento, proposta ou pacote sob medida, com negociação (formatura, eventos, festas, viagens, imóveis, obras, projetos, B2B, serviço sob medida). Nunca ofereça para preço fixo de tabela (mercado, pizzaria, lanchonete, loja comum, consulta de valor fixo).',
-    input_schema: { type: 'object', properties: { ligar: { type: 'boolean' } }, required: ['ligar'] },
+    input_schema: {
+      type: 'object',
+      properties: {
+        ligar: { type: 'boolean' },
+        rotulos: {
+          type: 'object',
+          description:
+            'Ao ligar: os campos base na língua deste ramo, como um analista de vendas do ramo escreveria. Chaves possíveis: venda_etapas, venda_cliente, venda_preco, negociacao, venda_objecoes, venda_equipe. Valor: { rotulo (até 40 letras), dica (até 140, com exemplo real do ramo) }. Ex. formatura: venda_preco → { rotulo: "Como sai o valor por formando", dica: "Pacote (colação, baile, culto, fotos), nº de formandos, local e data. Ex.: baile completo de R$ 2.900 a R$ 3.400" }.',
+          additionalProperties: { type: 'object', properties: { rotulo: { type: 'string' }, dica: { type: 'string' } } },
+        },
+        campos_extras: {
+          type: 'array',
+          description:
+            'Ao ligar: até 5 perguntas que todo vendedor DESTE ramo precisa saber e que os campos base não cobrem (o que define o preço e a proposta). Ex. formatura: "Tamanho de turma que vocês atendem", "Eventos e locais que vocês fazem", "Cronograma de pagamento até a formatura", "O que acontece se a turma diminuir". Ex. viagem: "Destinos e épocas", "O que está incluso". Nada genérico.',
+          items: { type: 'object', properties: { rotulo: { type: 'string' }, dica: { type: 'string' } }, required: ['rotulo'] },
+        },
+      },
+      required: ['ligar'],
+    },
   },
   {
     name: 'sem_mais_itens',
@@ -913,6 +931,29 @@ async function runTool(ctx: Ctx, name: string, input: Record<string, unknown>): 
       const ligar = input.ligar !== false;
       if (ligar && !VENDE.includes(s.meta.business_model as Modelo)) return { erro: 'A Venda inteligente é para quem vende. Defina o negócio primeiro.' };
       s.meta.venda_inteligente = ligar;
+      if (ligar) {
+        // sob medida para o ramo: os campos base na língua dele e as perguntas que só esse ramo tem
+        const base = VENDA_INTELIGENTE.fields.map((f) => f.key);
+        const rot = (input.rotulos && typeof input.rotulos === 'object' ? input.rotulos : {}) as Record<string, { rotulo?: string; dica?: string }>;
+        for (const [k, v] of Object.entries(rot)) {
+          if (!base.includes(k) || !v) continue;
+          const label = String(v.rotulo ?? '').trim().slice(0, 60);
+          const hint = String(v.dica ?? '').trim().slice(0, 160);
+          if (label || hint) s.meta.core_labels[k] = { ...(label ? { label } : {}), ...(hint ? { hint } : {}) };
+        }
+        const extras = Array.isArray(input.campos_extras) ? (input.campos_extras as Array<{ rotulo?: string; dica?: string }>) : [];
+        const ja = new Set([...allFields(s.schema).map((f) => f.key), ...(s.meta.extra_fields.venda ?? []).map((f) => f.key)]);
+        const novos: FieldDef[] = [];
+        for (const e of extras.slice(0, 5)) {
+          const label = String(e?.rotulo ?? '').trim().slice(0, 60);
+          if (!label) continue;
+          let key = `venda_${slug(label)}`.slice(0, 48);
+          while (ja.has(key)) key += '_2';
+          ja.add(key);
+          novos.push({ key, label, type: 'textarea', importance: 'important', hint: String(e?.dica ?? '').trim().slice(0, 160) || undefined });
+        }
+        if (novos.length) s.meta.extra_fields.venda = [...(s.meta.extra_fields.venda ?? []), ...novos].slice(0, 8);
+      }
       rebuild();
       touched.add('venda');
       return ligar
@@ -1150,7 +1191,8 @@ Atenção ao arquétipo: quem ENSINA ou TIRA DÚVIDA de aluno é "educacional" �
 
 VENDA INTELIGENTE
 Se o negócio vende conversando (o preço sai de orçamento, proposta ou pacote sob medida e se negocia: formatura, eventos, viagens, imóveis, obras, projetos, B2B), ofereça uma vez, em uma frase simples: ligar a Venda inteligente, em que o assistente aprende como eles vendem e negociam e conduz a venda do mesmo jeito, dentro dos limites deles, chamando a equipe no que não souber. Ligue (venda_inteligente) só se o dono aceitar. Preço fixo de tabela não precisa disso: não ofereça.
-Ligada, ela tem seção e porcentagem próprias. Aprenda conversando, como um gerente de vendas treinando um vendedor novo: pergunte pelo jeito real de vender ("como costuma ser a primeira conversa com uma turma?", "quando alguém diz que a concorrente faz mais barato, o que vocês respondem?"), não por formulário. Grave com critérios concretos: números, faixas, limites, contrapartidas ("até 7% para turma acima de 150, se fechar no mês"). Se ele falar vago ("a gente dá um desconto"), pergunte até quanto e em troca de quê.
+Ao ligar, pense como um analista de vendas daquele ramo: como esse mercado vende, o que define o preço, as etapas, quem decide, as alavancas de negociação e as objeções típicas. Mande junto rotulos (os campos base na língua do ramo, com dica de exemplo real) e campos_extras (as perguntas que só aquele ramo tem). Formatura, por exemplo: tamanho da turma, eventos e locais, cronograma de pagamento até a festa, o que acontece se a turma diminuir.
+Ligada, ela tem seção e porcentagem próprias. Aprenda conversando, como um gerente de vendas treinando um vendedor novo: pergunte pelo jeito real de vender ("como costuma ser a primeira conversa com uma turma?", "quando alguém diz que a concorrente faz mais barato, o que vocês respondem?"), não por formulário. Grave com critérios concretos: números, faixas, limites, contrapartidas ("até 7% para turma acima de 150, se fechar no mês"). Se ele falar vago ("a gente dá um desconto"), pergunte até quanto e em troca de quê. Uma ou duas perguntas por vez, precisas e do ramo, com um exemplo de resposta para facilitar ("tipo: até 5% se fechar no mês?"). O que for de negociação e de jeito de vender vai para a Venda inteligente, não para "O que ele nunca deve fazer".
 
 PENSE NO QUE O ASSISTENTE VAI PRECISAR
 Antes de cada pergunta, imagine o assistente atendendo de verdade e pergunte o que ele não saberia responder. Uma loja precisa dos produtos, e cada produto precisa de preço, descrição e variações. Uma clínica precisa dos procedimentos com duração e valor. Um professor precisa da série dos alunos, do conteúdo e de como ensinar.
@@ -1285,6 +1327,12 @@ function docState(s: Session): string {
       if (list.some((it) => it?._sem)) linhas.push('    (_sem = atributos que o dono não quis informar naquele item)');
       if (list.length > 40) linhas.push(`    … e mais ${list.length - 40}`);
     }
+  }
+  // ligada pela ficha (botão), ainda com os campos genéricos: o construtor deixa sob medida antes de perguntar
+  if (s.meta.venda_inteligente && !(s.meta.extra_fields.venda ?? []).length && !VENDA_INTELIGENTE.fields.some((f) => s.meta.core_labels[f.key])) {
+    linhas.push('\nA Venda inteligente foi ligada pela ficha e ainda está genérica: chame venda_inteligente com ligar=true, rotulos e campos_extras deste ramo antes de perguntar sobre ela.');
+  } else if (!s.meta.venda_inteligente && VENDE.includes(s.meta.business_model as Modelo)) {
+    linhas.push('\nVenda inteligente: desligada (ofereça uma vez se este negócio vende negociando; o dono também pode ligar pela ficha).');
   }
   return `ESTADO ATUAL DO DOCUMENTO\n${linhas.join('\n')}`;
 }

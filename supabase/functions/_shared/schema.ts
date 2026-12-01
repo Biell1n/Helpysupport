@@ -28,6 +28,8 @@ export const VENDA_SIM = 'Sim, manda o link de pagamento';
 /** Vende pelo chat sem cobrar: o assistente anota o pedido e a equipe finaliza (não precisa da Carteira). */
 export const VENDA_ANOTA = 'Anota o pedido e a equipe finaliza';
 export const COBRA_NAO = 'Não, paga no dia';
+/** Horário sem custo (reunião, visita, avaliação gratuita): nada a pagar, nem no dia. */
+export const COBRA_GRATIS = 'Não, é gratuito';
 export const COBRA_TOTAL = 'Sim, o valor do serviço';
 export const COBRA_SINAL = 'Sim, só um sinal';
 
@@ -287,7 +289,7 @@ const CORE_TAIL: Section[] = [
       },
       {
         key: 'agenda_pagamento', label: 'Cobrar para marcar?', type: 'select', importance: 'optional',
-        options: [COBRA_NAO, COBRA_TOTAL, COBRA_SINAL],
+        options: [COBRA_GRATIS, COBRA_NAO, COBRA_TOTAL, COBRA_SINAL],
         hint: 'Com cobrança, o assistente manda um link de pagamento e o horário fica guardado por 30 minutos. Pagou, confirma sozinho. Precisa ativar a Carteira.',
         depende: { campo: 'usar_agenda', valores: ['Sim, marca sozinho', 'Sim, mas eu confirmo'], estrito: true },
       },
