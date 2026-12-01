@@ -342,6 +342,10 @@ const OPERACAO: Record<string, FieldDef[]> = {
     { key: 'garantia_trocas', label: 'Se der problema: troca, devolução e garantia', type: 'textarea', importance: 'important', hint: 'O que vocês fazem quando algo vem errado, com defeito ou a pessoa desiste, e em que prazo' },
     { key: 'promocoes', label: 'Promoções e condições', type: 'textarea', importance: 'optional', hint: 'Desconto, cupom, combo ou condição especial que esteja valendo' },
     {
+      key: 'negociacao', label: 'Como vocês negociam', type: 'textarea', importance: 'important',
+      hint: 'O que o assistente pode ceder sozinho (desconto, parcelas, brinde), até quanto, em troca de quê, e o que só a equipe decide. Ex.: até 5% para fechar na semana; acima disso, com o vendedor.',
+    },
+    {
       key: 'fora_do_catalogo', label: 'Quando pedirem algo que vocês não têm', type: 'select', importance: 'optional',
       options: ['Montar com o que temos e indicar o que procurar fora, com preço de mercado', 'Só oferecer o que temos e chamar a equipe para o resto'],
       hint: 'Para quem vende peças ou materiais que o cliente junta num conjunto. O assistente sempre monta a melhor opção com o que vocês têm. Aqui você decide se, para o que falta, ele pode indicar o item certo para buscar fora, com o preço médio do mercado (sem citar outras lojas).',
@@ -396,9 +400,9 @@ const OPERACAO: Record<string, FieldDef[]> = {
  * pizzaria não tem "tons e cores", escritório de advocacia não tem "trocas".
  * Ao definir o negócio, o construtor diz de cada um se serve e com que nome.
  */
-export const DO_RAMO = ['variacoes', 'garantia_trocas', 'entrega', 'promocoes', 'fora_do_catalogo'];
+export const DO_RAMO = ['variacoes', 'garantia_trocas', 'entrega', 'promocoes', 'negociacao', 'fora_do_catalogo'];
 /** Estes só entram na ficha quando o construtor diz que servem para o ramo. */
-const SO_SE_SERVIR = ['fora_do_catalogo'];
+const SO_SE_SERVIR = ['fora_do_catalogo', 'negociacao'];
 
 /** Os campos do ramo que existem neste modelo de negócio. */
 export const camposDoRamo = (model: Modelo | null) =>

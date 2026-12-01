@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { chamar, supabase } from '@/lib/supabase';
 import { computeState, EMPTY_CONFIG, normalizeConfig, semNoItem } from '@/lib/documento';
 import { lerArquivo } from '@/lib/planilha';
+import { textoDoZip } from '@/lib/zip';
 
 const Ctx = createContext(null);
 export const useBuilder = () => useContext(Ctx);
@@ -9,7 +10,7 @@ export const useBuilder = () => useContext(Ctx);
 const AUTOSAVE_MS = 800;
 const clone = (x) => JSON.parse(JSON.stringify(x));
 
-export const ANEXO_ACEITA = '.pdf,.png,.jpg,.jpeg,.webp,.txt,.csv,.md,.xlsx';
+export const ANEXO_ACEITA = '.pdf,.png,.jpg,.jpeg,.webp,.txt,.csv,.md,.xlsx,.zip';
 const MAX_ARQUIVO = 6 * 1024 * 1024;
 
 const base64 = (buf) => {
@@ -20,10 +21,22 @@ const base64 = (buf) => {
 };
 const textoEmBase64 = (t) => base64(new TextEncoder().encode(t));
 
+// texto muito longo (conversa de anos): fica o final, que é o jeito atual de atender
+const recente = (t) => (t.length > 1_500_000 ? t.slice(-1_500_000) : t);
+
 /** Prepara o arquivo para ir junto da mensagem. Planilha do Excel vira CSV aqui mesmo. */
 export async function prepararAnexo(arquivo) {
   const nome = arquivo.name;
   const ext = nome.toLowerCase().split('.').pop();
+  // conversa exportada do WhatsApp no iPhone vem em .zip: tira o texto aqui (fotos e áudios ficam de fora)
+  if (ext === 'zip') {
+    if (arquivo.size > 80 * 1024 * 1024) throw new Error(`"${nome}" é grande demais. No WhatsApp, exporte a conversa "sem mídia".`);
+    const t = await textoDoZip(arquivo).catch(() => null);
+    if (!t) throw new Error(`"${nome}": não achei uma conversa (.txt) dentro do arquivo. No WhatsApp, use "Exportar conversa".`);
+    return { nome: nome.replace(/\.zip$/i, '.txt'), tipo: 'text/plain', dados: textoEmBase64(recente(t.texto)) };
+  }
+  // conversa longa em .txt: fica a parte mais recente (o servidor ainda resume)
+  if (ext === 'txt' && arquivo.size > MAX_ARQUIVO) return { nome, tipo: 'text/plain', dados: textoEmBase64(recente(await arquivo.text())) };
   if (arquivo.size > MAX_ARQUIVO) throw new Error(`"${nome}" passa de 6 MB.`);
   if (ext === 'xlsx') {
     const abas = await lerArquivo(arquivo);
@@ -34,7 +47,7 @@ export async function prepararAnexo(arquivo) {
   }
   const tipos = { pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', txt: 'text/plain', csv: 'text/csv', md: 'text/markdown' };
   const tipo = tipos[ext];
-  if (!tipo) throw new Error(`"${nome}": mande PDF, imagem, planilha (.xlsx, .csv) ou texto. Documento do Word: salve como PDF.`);
+  if (!tipo) throw new Error(`"${nome}": mande PDF, imagem, planilha (.xlsx, .csv), texto ou conversa exportada do WhatsApp. Documento do Word: salve como PDF.`);
   return { nome, tipo, dados: base64(await arquivo.arrayBuffer()) };
 }
 

@@ -57,7 +57,7 @@ type Anexo = { nome: string; tipo: string; dados: string };
 
 const TIPOS_ANEXO = ['application/pdf', 'image/png', 'image/jpeg', 'image/webp', 'image/gif', 'text/plain', 'text/csv', 'text/markdown'];
 const MAX_ANEXOS = 4;
-const MAX_ANEXO_B64 = 9_000_000; // ~6,5 MB por arquivo
+const MAX_ANEXO_B64 = 9_000_000; // ~6,5 MB por arquivo (conversa do WhatsApp maior chega já cortada pelo navegador)
 const MAX_MATERIAL = 40_000; // caracteres guardados por documento
 const MAX_MATERIAIS = 6;
 
@@ -489,7 +489,7 @@ const TOOLS: Anthropic.Beta.BetaTool[] = [
         campos_do_ramo: {
           type: 'array',
           description:
-            'Obrigatório para quem vende (produto, servico, curso, assinatura, agendamento). A ficha tem campos que só fazem sentido em alguns ramos. Para cada um, diga se serve para ESTE negócio e, se servir, dê o nome e a dica na língua dele. variacoes (só em produto): o que o cliente escolhe em cada item. Pizzaria: "Tamanhos e sabores". Loja de roupa: "Cores e tamanhos". Maquiagem: "Tons e cores". Não serve quando os itens não têm opção. garantia_trocas: o que acontece quando dá problema. Comida: "Se o pedido vier errado". Eletrônico: "Garantia e trocas". Não serve quando não existe o que trocar, devolver nem garantir (ex.: triagem de escritório). entrega (só em produto): como o pedido chega. Delivery: "Entrega e retirada". Loja online: "Entrega e frete". promocoes: desconto, combo, cupom. fora_do_catalogo: serve SÓ para quem vende peças, componentes ou materiais que o cliente junta num conjunto e pode completar em outro lugar (informática, autopeças, construção, eletrônica); em qualquer outro ramo, serve=false. Este é de escolha fixa: diga só se serve, sem rotulo nem dica.',
+            'Obrigatório para quem vende (produto, servico, curso, assinatura, agendamento). A ficha tem campos que só fazem sentido em alguns ramos. Para cada um, diga se serve para ESTE negócio e, se servir, dê o nome e a dica na língua dele. variacoes (só em produto): o que o cliente escolhe em cada item. Pizzaria: "Tamanhos e sabores". Loja de roupa: "Cores e tamanhos". Maquiagem: "Tons e cores". Não serve quando os itens não têm opção. garantia_trocas: o que acontece quando dá problema. Comida: "Se o pedido vier errado". Eletrônico: "Garantia e trocas". Não serve quando não existe o que trocar, devolver nem garantir (ex.: triagem de escritório). entrega (só em produto): como o pedido chega. Delivery: "Entrega e retirada". Loja online: "Entrega e frete". promocoes: desconto, combo, cupom. negociacao: serve quando o preço sai de conversa e se negocia (orçamento, proposta, pacote sob medida, venda de valor alto: formatura, eventos, imóveis, B2B, obra, serviço sob medida); serve=false para preço de tabela que não se negocia (pizzaria, loja comum, consulta de preço fixo). Rótulo na língua do ramo; dica com um exemplo de critério daquele ramo. fora_do_catalogo: serve SÓ para quem vende peças, componentes ou materiais que o cliente junta num conjunto e pode completar em outro lugar (informática, autopeças, construção, eletrônica); em qualquer outro ramo, serve=false. Este é de escolha fixa: diga só se serve, sem rotulo nem dica.',
           items: {
             type: 'object',
             properties: {
@@ -1291,11 +1291,77 @@ function blocoDoAnexo(a: Anexo): Anthropic.Beta.BetaContentBlockParam {
   if (a.tipo.startsWith('image/')) {
     return { type: 'image', source: { type: 'base64', media_type: a.tipo as 'image/png', data: a.dados } };
   }
-  return { type: 'text', text: `Conteúdo do arquivo "${a.nome}":\n${textoDoAnexo(a)}` };
+  const t = textoDoAnexo(a);
+  return { type: 'text', text: `Conteúdo do arquivo "${a.nome}"${t.length > MAX_MATERIAL ? ` (só o começo: ${MAX_MATERIAL} de ${t.length} caracteres)` : ''}:\n${t.slice(0, MAX_MATERIAL)}` };
 }
 
 function textoDoAnexo(a: Anexo) {
   return new TextDecoder().decode(Uint8Array.from(atob(a.dados), (c) => c.charCodeAt(0)));
+}
+
+// ------------------------------------------------------------
+// Conversas exportadas do WhatsApp ("Exportar conversa"): o jeito de vender do dono.
+// Não viram material (têm dados de clientes e custariam caro em cada atendimento):
+// uma leitura só, com o modelo barato, tira dali como a empresa atende e negocia,
+// e o construtor usa isso para preencher a ficha, confirmando com o dono.
+// ------------------------------------------------------------
+// Android: "12/03/2025 14:05 - Nome: texto" · iPhone: "[12/03/25, 14:05:33] Nome: texto"
+const LINHA_ZAP = /^[\u200e\u200f]?\[?(\d{1,2}\/\d{1,2}\/\d{2,4}),?\s+(\d{1,2}:\d{2})(?::\d{2})?(?:\s?[ap]\.?\s?m\.?)?\]?\s*(?:-\s*)?([^:\n]{1,60}):\s(.*)$/i;
+const RUIDO_ZAP = /^[\u200e\s]*(<m[íi]dia oculta>|<arquivo de m[íi]dia oculto>|mensagem apagada|esta mensagem foi apagada|voc[êe] apagou esta mensagem|imagem ocultada|[áa]udio ocultado|v[íi]deo omitido|figurinha omitida|image omitted|audio omitted|video omitted|sticker omitted|<media omitted>|null)$/i;
+const MAX_ZAP = 60_000; // caracteres da parte mais recente que vão para a leitura (~15 mil tokens)
+
+function semDadosPessoais(t: string) {
+  return t
+    .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '[e-mail]')
+    .replace(/\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b/g, '[documento]')
+    .replace(/\+?\d[\d\s().-]{8,}\d/g, (x) => (x.replace(/\D/g, '').length >= 10 ? '[telefone]' : x))
+    .replace(/https?:\/\/\S+/g, '[link]');
+}
+
+/** Se o texto é uma conversa exportada do WhatsApp, devolve as mensagens (mais recentes, sem dados pessoais). */
+function conversaDoWhatsapp(texto: string): { mensagens: number; texto: string } | null {
+  const linhas = texto.split(/\r?\n/);
+  if (linhas.slice(0, 80).filter((l) => LINHA_ZAP.test(l)).length < 4) return null;
+  const msgs: string[] = [];
+  for (const l of linhas) {
+    const m = l.match(LINHA_ZAP);
+    if (m) {
+      if (!RUIDO_ZAP.test(m[4].trim())) msgs.push(`${semDadosPessoais(m[3].trim())}: ${semDadosPessoais(m[4].trim())}`);
+    } else if (msgs.length && l.trim() && !RUIDO_ZAP.test(l.trim())) {
+      msgs[msgs.length - 1] += ' ' + semDadosPessoais(l.trim());
+    }
+  }
+  if (msgs.length < 4) return null;
+  let corpo = '';
+  for (let i = msgs.length - 1; i >= 0 && corpo.length + msgs[i].length < MAX_ZAP; i--) corpo = msgs[i] + '\n' + corpo;
+  return { mensagens: msgs.length, texto: corpo };
+}
+
+async function lerConversaDoWhatsapp(nome: string, zap: { mensagens: number; texto: string }, usage: ReturnType<typeof emptyUsage>) {
+  const res = await anthropic.messages.create({
+    model: MODELS.atendimento,
+    max_tokens: 2500,
+    output_config: { effort: 'low' },
+    messages: [{
+      role: 'user',
+      content:
+        `Abaixo estão conversas reais de WhatsApp de uma empresa com clientes, exportadas pelo dono para ensinar um assistente a atender do jeito dele.\n` +
+        `Descubra quem fala pela empresa (quem passa preço, condição e explica o serviço) e escreva, em português, como essa empresa atende e vende. Seções curtas:\n` +
+        `1. O que vendem e os preços ou faixas que aparecem (com o que faz o preço mudar).\n` +
+        `2. Como conduzem a venda: etapas e o que perguntam para entender o cliente.\n` +
+        `3. Negociação: descontos, parcelas, brindes e condições que já deram, em que situação, em troca de quê e com que limite; o que recusaram.\n` +
+        `4. Objeções comuns e como responderam.\n` +
+        `5. Jeito de falar: tom, expressões, emojis.\n` +
+        `6. O que passam para outra pessoa, reunião ou contrato.\n` +
+        `Só o que aparece nas conversas, sem inventar; se algo não aparece, pule. Nunca escreva nome, telefone, e-mail ou outro dado de cliente. No máximo 3500 caracteres.\n\n` +
+        `<conversas>\n${zap.texto}\n</conversas>`,
+    }],
+  });
+  addUsage(usage, res.usage);
+  const resumo = textOf(res.content as Array<{ type: string; text?: string }>).trim().slice(0, 4000);
+  return `O dono mandou conversas exportadas do WhatsApp ("${nome}", ${zap.mensagens} mensagens; telefones e e-mails removidos; o arquivo não fica guardado). ` +
+    `Leitura automática de como a empresa atende e vende:\n${resumo}\n\n` +
+    `Use isto para preencher a ficha (inclusive como vocês negociam). Preços, descontos e limites tirados de conversas antigas podem ter mudado: confirme com o dono antes de dar como certos, numa pergunta curta.`;
 }
 
 /**
@@ -1430,6 +1496,10 @@ async function chat(s: Session, userText: string, ctx: Ctx, anexos: Anexo[] = []
       if (ehPlanilha(a)) {
         const resumo = await planilhaParaTabela(ctx, a);
         if (resumo) return { bloco: { type: 'text', text: resumo } as Anthropic.Beta.BetaContentBlockParam, material: null };
+      }
+      if (a.tipo.startsWith('text/')) {
+        const zap = conversaDoWhatsapp(textoDoAnexo(a));
+        if (zap) return { bloco: { type: 'text', text: await lerConversaDoWhatsapp(a.nome, zap, usageMateriais) } as Anthropic.Beta.BetaContentBlockParam, material: null };
       }
       const m = await virarMaterial(a, usageMateriais);
       const { completo, ...material } = m;
