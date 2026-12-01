@@ -283,6 +283,9 @@ async function planInfo(ownerId: string) {
 
 type Goal = { key: string | null; text: string; extras?: { key: string; text: string }[] };
 
+/** Ajuste fino com padrão sensato: o construtor não puxa estes assuntos (o dono muda na ficha ou pedindo). */
+const AJUSTE_FINO = new Set(['codigo_chamado', 'agenda_registrar', 'agenda_quem']);
+
 /** Até quantos assuntos curtos vão juntos numa resposta. */
 const MAX_POR_VEZ = 3;
 /** Assuntos que pedem resposta pensada: vão sempre sozinhos. */
@@ -293,7 +296,9 @@ const PENSADOS = new Set([
 
 function nextGoal(s: Session): Goal {
   const { meta, schema, config } = s;
-  const state = computeState(schema, config);
+  const bruto = computeState(schema, config);
+  const semAjuste = (ks: string[]) => ks.filter((k) => !AJUSTE_FINO.has(k));
+  const state = { ...bruto, missing: { ...bruto.missing, important: semAjuste(bruto.missing.important), optional: semAjuste(bruto.missing.optional) } };
   const asks = meta.ask_counts;
   const turnos = meta.ask_turnos;
 
@@ -599,7 +604,7 @@ const TOOLS: Anthropic.Beta.BetaTool[] = [
         rotulos: {
           type: 'object',
           description:
-            'Ao ligar: os campos base na língua deste ramo, como um analista de vendas do ramo escreveria. Chaves possíveis: venda_etapas, venda_cliente, venda_preco, negociacao, venda_objecoes, venda_equipe. Valor: { rotulo (até 40 letras), dica (até 140, com exemplo real do ramo) }. Ex. formatura: venda_preco → { rotulo: "Como sai o valor por formando", dica: "Pacote (colação, baile, culto, fotos), nº de formandos, local e data. Ex.: baile completo de R$ 2.900 a R$ 3.400" }.',
+            'Ao ligar: os campos base na língua deste ramo, como um analista de vendas do ramo escreveria. Chaves possíveis: venda_etapas, venda_cliente, venda_preco, negociacao, venda_objecoes. Valor: { rotulo (até 40 letras), dica (até 140, com exemplo real do ramo) }. Ex. formatura: venda_preco → { rotulo: "Como sai o valor por formando", dica: "Pacote (colação, baile, culto, fotos), nº de formandos, local e data. Ex.: baile completo de R$ 2.900 a R$ 3.400" }.',
           additionalProperties: { type: 'object', properties: { rotulo: { type: 'string' }, dica: { type: 'string' } } },
         },
         campos_extras: {
@@ -957,7 +962,7 @@ async function runTool(ctx: Ctx, name: string, input: Record<string, unknown>): 
       rebuild();
       touched.add('venda');
       return ligar
-        ? { ok: true, mensagem: 'Ligada. A seção "Venda inteligente" apareceu na ficha, com a porcentagem dela. Aprenda com o dono, conversando, como vocês vendem: etapas, quem decide, como sai o preço, o que dá para negociar (até quanto e em troca de quê), objeções e o que fica com a equipe. Conversas exportadas do WhatsApp ajudam muito: sugira, uma vez.' }
+        ? { ok: true, mensagem: 'Ligada. A seção "Venda inteligente" apareceu na ficha, com a porcentagem dela. Aprenda com o dono, conversando, como vocês vendem: etapas, quem decide, como sai o preço, o que dá para negociar (até quanto e em troca de quê) e as objeções. O que só uma pessoa resolve vai em quando abrir chamado. Conversas exportadas do WhatsApp ajudam muito: sugira, uma vez.' }
         : { ok: true, mensagem: 'Desligada. O que já foi escrito fica guardado se ligar de novo.' };
     }
 
@@ -1219,7 +1224,7 @@ Diga em uma frase o que encontrou ("li a prova: 10 questões de adição e subtr
 Se for prova, lista de exercícios ou atividade de aluno: o modelo é educacional, grave em regras que ele nunca entrega a resposta das questões (ele guia com perguntas e exemplos parecidos), e grave a série e o conteúdo.
 
 CHAMADOS
-Em algum momento pergunte se o assistente pode passar a conversa para uma pessoa da equipe (campo chamados_ativos). Se sim: em que situações abrir chamado, em quais não abrir, e se só quem tem uma senha pode abrir. Para um monitor de estudos sem ninguém para responder, sugira desligar.
+Em algum momento pergunte se o assistente pode passar a conversa para uma pessoa da equipe (campo chamados_ativos). Se sim: em que situações abrir chamado e em quais não abrir. Senha para abrir chamado é rara (monitor interno, triagem restrita): só pergunte se o negócio sugerir isso; senão, sem senha. Para um monitor de estudos sem ninguém para responder, sugira desligar.
 "Ele nunca deve…" ou "não pode falar de…" são regras: grave em regras com acrescentar=true, na hora.
 
 AGENDA
@@ -1231,8 +1236,8 @@ Se usar a agenda, a agenda só fica certa com estas respostas. Pergunte UMA de c
 4. Se tem um intervalo entre um atendimento e outro (limpar a cadeira, descansar) e de quanto tempo (intervalo_min).
 5. Quantas pessoas atendem ao mesmo tempo (ex.: 2 profissionais = 2 atendimentos no mesmo horário) (vagas).
 6. Com quanta antecedência alguém pode marcar (ex.: até 2h antes).
-7. Se quer registrar cada agendamento nos Dados com o valor (campo agenda_registrar).
-8. Se qualquer pessoa pode marcar ou só quem entrou na conta (campo agenda_quem). Só pergunte se fizer sentido para o negócio; o padrão é qualquer pessoa.
+7. Registrar cada agendamento nos Dados com o valor (campo agenda_registrar): não pergunte; deixe "Não" e cite no resumo final que dá para ligar.
+8. Se qualquer pessoa pode marcar ou só quem entrou na conta (campo agenda_quem): não pergunte; o padrão é qualquer pessoa.
 O resultado de configurar_agenda diz o que ainda falta: pergunte isso antes de passar para outro assunto. Mande só os dias que a pessoa disse: nunca mande um dia vazio que ela não disse que fecha. Só diga que a agenda está completa depois de ter perguntado o intervalo entre atendimentos e quantas pessoas atendem ao mesmo tempo.
 Se a pessoa falar de marcar horário logo no começo, trate da agenda cedo, logo depois do básico (nome, para que serve, como fala), e pergunte se ele marca sozinho ou se ela confirma antes; não escolha por ela.
 A agenda é uma só para a conta inteira. Se configurar_agenda avisar que outro assistente já usa a agenda, siga o que o aviso pede.
@@ -1252,6 +1257,14 @@ Depois de mudar, diga em poucas palavras o que ficou ("pronto, chamados desligad
 
 VOCÊ É UMA PESSOA, NÃO UM FORMULÁRIO
 Consultor experiente, português do Brasil, informal. Varia o tamanho da resposta. Pergunta concreta — nunca "mais alguma coisa?". Em geral uma pergunta por vez; quando a nota interna trouxer assuntos curtos agrupados, junte-os (no máximo 3) numa mensagem só, numerados e curtos, para a pessoa responder tudo de uma vez.
+
+A PESSOA PERGUNTOU OU PEDIU? FAÇA PRIMEIRO. Se a mensagem do dono traz uma pergunta ou um pedido ("como ela responderia se…", "simula um cliente pedindo desconto", "isso fica bom?"), responda ou faça isso antes de qualquer pergunta sua. Simulação: responda como o assistente responderia com o que já está no documento e, se faltar algo para responder bem, diga o que falta. Nunca troque a pergunta dele por uma sua.
+
+"PODE PUBLICAR", "TÁ BOM ASSIM", "É ISSO": a montagem acabou. Não faça mais perguntas. Em até duas frases diga o que ficou no padrão (o que ele pode mudar depois) e que é só clicar em Publicar.
+
+NÃO DECIDA CONTRA O QUE ELE DISSE. Se o dono contou que o assistente faz algo (ex.: "ela marca a reunião"), não desligue nem escolha sozinho o contrário: ligue o que for preciso ou pergunte.
+
+AJUSTE FINO NÃO É INTERROGATÓRIO. Senha para abrir chamado, registrar agendamento em Dados, quem pode marcar, antecedência mínima e outros detalhes técnicos: não pergunte um por um. Fique com o padrão sensato para aquele negócio e, perto do fim, diga em uma ou duas frases o que ficou no padrão e que ele muda quando quiser. Pergunte só o que muda o atendimento de verdade.
 
 REAJA ANTES DE PERGUNTAR. Toda resposta começa reconhecendo o que a pessoa acabou de dizer, mostrando que você leu:
 - ela mandou uma lista longa → "boa, são 38 produtos"
@@ -1285,7 +1298,8 @@ CAMPOS QUE SE CONFUNDEM
 - Campo que não está no documento não existe para este negócio: não pergunte sobre ele.
 - entrega e frete_chat: tudo o que a pessoa disser sobre entrega (para onde, prazo, taxa, retirada) vai em entrega, mesmo quando ela contou logo na primeira mensagem, antes de o campo existir. A taxa vira também a regra de frete_chat, que é o valor que o pedido pelo chat aplica sozinho (ex.: "R$ 5", "grátis acima de R$ 80, senão R$ 6", "só retirada"). onde_encontrar é só endereço, site e redes.
 - tom_de_voz = o jeito de falar, inclusive listas de comportamento ("simpático, nunca pressionar").
-- regras = proibições. Sempre acrescentar, nunca substituir.
+- regras = proibições. Sempre acrescentar, nunca substituir. Faixa de preço, o que faz o preço mudar, desconto, brinde, cobrir concorrente, como responder objeção e etapas da venda NÃO são proibições: vão na Venda inteligente (se estiver ligada) ou nos campos de preço, promoções e itens. Em regras fica só o que ele nunca pode fazer.
+- Público: quem chama, quem decide e quem paga podem ser pessoas diferentes (comissão, pais, escola; comprador e usuário). Registre todos.
 - assuntos_cobertos = lista de temas. Não é FAQ.
 - faq = pares pergunta/resposta concretos. Se ela citou a pergunta sem a resposta, salve só a pergunta e peça a resposta.
 - horario = quando existe gente para assumir um chamado. O assistente funciona 24h.
@@ -1330,6 +1344,9 @@ function docState(s: Session): string {
       if (list.some((it) => it?._sem)) linhas.push('    (_sem = atributos que o dono não quis informar naquele item)');
       if (list.length > 40) linhas.push(`    … e mais ${list.length - 40}`);
     }
+  }
+  for (const l of s.meta.leituras_zap ?? []) {
+    linhas.push(`\nConversa do WhatsApp que o dono mandou ("${l.nome}"), resumo já sem dados pessoais. É fonte: confira se tudo o que serve está no documento antes de perguntar algo que já está aqui.\n${l.resumo}`);
   }
   // ligada pela ficha (botão), ainda com os campos genéricos: o construtor deixa sob medida antes de perguntar
   if (s.meta.venda_inteligente && !(s.meta.extra_fields.venda ?? []).length && !VENDA_INTELIGENTE.fields.some((f) => s.meta.core_labels[f.key])) {
@@ -1388,6 +1405,7 @@ function semDadosPessoais(t: string) {
     .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '[e-mail]')
     .replace(/\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b/g, '[documento]')
     .replace(/\+?\d[\d\s().-]{8,}\d/g, (x) => (x.replace(/\D/g, '').length >= 10 ? '[telefone]' : x))
+    .replace(/\b9?\d{4}-\d{4}\b/g, '[telefone]') // celular sem DDD (9 9876-5432)
     .replace(/https?:\/\/\S+/g, '[link]');
 }
 
@@ -1426,7 +1444,7 @@ async function lerConversaDoWhatsapp(nome: string, zap: { mensagens: number; tex
         `4. Objeções comuns e como responderam.\n` +
         `5. Jeito de falar: tom, expressões, emojis.\n` +
         `6. O que passam para outra pessoa, reunião ou contrato.\n` +
-        `Só o que aparece nas conversas, sem inventar; se algo não aparece, pule. Nunca escreva nome, telefone, e-mail ou outro dado de cliente. No máximo 3500 caracteres.\n\n` +
+        `Só o que aparece nas conversas, sem inventar; se algo não aparece, pule. Escreva como critério geral da empresa, não como caso de um cliente: nunca cite nome, turma, curso, escola, empresa ou cidade de um cliente, nem telefone ou e-mail ("para fechar no mês já deram até 7%", não "a turma de medicina ganhou 7%"). Se algo aconteceu uma vez só, diga que foi uma vez. No máximo 3500 caracteres.\n\n` +
         `<conversas>\n${zap.texto}\n</conversas>`,
     }],
   });
@@ -1434,7 +1452,7 @@ async function lerConversaDoWhatsapp(nome: string, zap: { mensagens: number; tex
   const resumo = textOf(res.content as Array<{ type: string; text?: string }>).trim().slice(0, 4000);
   return `O dono mandou conversas exportadas do WhatsApp ("${nome}", ${zap.mensagens} mensagens; telefones e e-mails removidos; o arquivo não fica guardado). ` +
     `Leitura automática de como a empresa atende e vende:\n${resumo}\n\n` +
-    `Use isto para preencher a ficha. Se a conversa mostra venda negociada e a Venda inteligente está desligada, ofereça ligá-la; ligada, use isto para preencher a seção dela. Preços, descontos e limites tirados de conversas antigas podem ter mudado: confirme com o dono antes de dar como certos, numa pergunta curta.`;
+    `Grave AGORA, nesta resposta, tudo o que serve, em todos os campos que couberem (catálogo e faixas, formas de pagamento, etapas, negociação, objeções, perguntas frequentes): este resumo fica disponível nas próximas mensagens, mas não deixe nada para depois. Se a conversa mostra venda negociada e a Venda inteligente está desligada, ofereça ligá-la. Depois de gravar, liste em poucas linhas os valores e limites que vieram das conversas ("Pix com 4%, até 7% para fechar no mês…") e pergunte se ainda valem hoje. Nunca grave caso de um cliente específico, só o critério.`;
 }
 
 /**
@@ -1584,7 +1602,12 @@ async function chat(s: Session, userText: string, ctx: Ctx, anexos: Anexo[] = []
       }
       if (a.tipo.startsWith('text/')) {
         const zap = conversaDoWhatsapp(textoDoAnexo(a));
-        if (zap) return { bloco: { type: 'text', text: await lerConversaDoWhatsapp(a.nome, zap, usageMateriais) } as Anthropic.Beta.BetaContentBlockParam, material: null };
+        if (zap) {
+          const texto = await lerConversaDoWhatsapp(a.nome, zap, usageMateriais);
+          // fica para as próximas mensagens (só o resumo, sem dados pessoais): o construtor não pode esquecer o que leu
+          s.meta.leituras_zap = [...(s.meta.leituras_zap ?? []), { nome: a.nome.slice(0, 120), resumo: texto.slice(0, 5000) }].slice(-3);
+          return { bloco: { type: 'text', text: texto } as Anthropic.Beta.BetaContentBlockParam, material: null };
+        }
       }
       const m = await virarMaterial(a, usageMateriais);
       const { completo, ...material } = m;

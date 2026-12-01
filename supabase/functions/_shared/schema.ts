@@ -125,6 +125,8 @@ export interface Meta {
   ramo_cobrado?: boolean;
   /** Venda inteligente ligada: o assistente aprende como a empresa vende e negocia dentro dos critérios dela */
   venda_inteligente?: boolean;
+  /** resumos das conversas exportadas do WhatsApp (já sem dados pessoais), para o construtor consultar nas próximas mensagens */
+  leituras_zap?: { nome: string; resumo: string }[];
   ask_counts: Record<string, number>;
   ask_turnos: Record<string, number>;
   turno: number;
@@ -413,7 +415,6 @@ export const VENDA_INTELIGENTE: Section = {
     { key: 'venda_preco', label: 'Como sai o preço', type: 'textarea', importance: 'important', hint: 'O que faz o valor mudar e as faixas de preço. Ex.: por pessoa, cai com grupo maior; pacote completo de R$ X a R$ Y.' },
     { key: 'negociacao', label: 'O que dá para negociar', type: 'textarea', importance: 'important', hint: 'O que o assistente pode ceder sozinho (desconto, parcelas, brinde), até quanto e em troca de quê.' },
     { key: 'venda_objecoes', label: 'Objeções e como vocês respondem', type: 'textarea', importance: 'important', hint: '"Tá caro", "a outra faz mais barato", "vou pensar": o que vocês costumam responder.' },
-    { key: 'venda_equipe', label: 'O que fica com a equipe', type: 'textarea', importance: 'important', hint: 'O que só uma pessoa resolve. Ex.: assinar contrato, desconto acima do limite, reunião presencial.' },
   ],
   collections: [],
 };
