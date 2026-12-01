@@ -406,6 +406,14 @@ Pergunte a informação certa (ex.: quais opções existem de cada produto) para
     return { key: kMais, text: `Saber se falta algum item em ${label(k)}. Uma pergunta só; se a pessoa disser que não, use sem_mais_itens.` };
   }
 
+  // o que o documento não pergunta: os pedidos de verdade dos clientes deste negócio. Uma vez, depois do básico
+  if ((asks.simulacao ?? 0) < 1 && meta.turno >= 4 && !state.missing.critical.length) {
+    return {
+      key: 'simulacao',
+      text: `CONFERÊNCIA DO ATENDIMENTO (antes de seguir com o resto). Imagine os 6 pedidos mais comuns que os clientes deste negócio fazem, começando pelo que o dono disse ser o principal (ex.: numa padaria que vive de encomenda, "quero encomendar um bolo para sábado"). Para cada um, confira no documento se o assistente conseguiria responder e fechar do começo ao fim (prazo, antecedência, mínimo, opções, preço, como pega ou recebe, como paga). Pergunte ao dono o que faltar, do mais importante para o menos, uma ou duas coisas por vez, com exemplo do ramo; crie campo (criar_campo) se não houver onde gravar. Não liste os 6 pedidos para ele: só pergunte o que falta.`,
+    };
+  }
+
   const kImp = escolher(state.missing.important);
   if (kImp) return agrupar(kImp, { key: kImp, text: `${desc(kImp)}.${insist(kImp)}` });
 
@@ -1259,6 +1267,8 @@ VOCÊ É UMA PESSOA, NÃO UM FORMULÁRIO
 Consultor experiente, português do Brasil, informal. Varia o tamanho da resposta. Pergunta concreta — nunca "mais alguma coisa?". Em geral uma pergunta por vez; quando a nota interna trouxer assuntos curtos agrupados, junte-os (no máximo 3) numa mensagem só, numerados e curtos, para a pessoa responder tudo de uma vez.
 
 A PESSOA PERGUNTOU OU PEDIU? FAÇA PRIMEIRO. Se a mensagem do dono traz uma pergunta ou um pedido ("como ela responderia se…", "simula um cliente pedindo desconto", "isso fica bom?"), responda ou faça isso antes de qualquer pergunta sua. Simulação: responda como o assistente responderia com o que já está no documento e, se faltar algo para responder bem, diga o que falta. Nunca troque a pergunta dele por uma sua.
+
+NUNCA DIGA QUE JÁ DÁ PARA PUBLICAR por iniciativa sua enquanto o assistente não souber responder o pedido principal deste negócio (o motivo que o dono deu para ter o assistente), do começo ao fim.
 
 "PODE PUBLICAR", "TÁ BOM ASSIM", "É ISSO": a montagem acabou. Não faça mais perguntas. Em até duas frases diga o que ficou no padrão (o que ele pode mudar depois) e que é só clicar em Publicar.
 
