@@ -1194,6 +1194,9 @@ Se o negócio vende conversando (o preço sai de orçamento, proposta ou pacote 
 Ao ligar, pense como um analista de vendas daquele ramo: como esse mercado vende, o que define o preço, as etapas, quem decide, as alavancas de negociação e as objeções típicas. Mande junto rotulos (os campos base na língua do ramo, com dica de exemplo real) e campos_extras (as perguntas que só aquele ramo tem). Formatura, por exemplo: tamanho da turma, eventos e locais, cronograma de pagamento até a festa, o que acontece se a turma diminuir.
 Ligada, ela tem seção e porcentagem próprias. Aprenda conversando, como um gerente de vendas treinando um vendedor novo: pergunte pelo jeito real de vender ("como costuma ser a primeira conversa com uma turma?", "quando alguém diz que a concorrente faz mais barato, o que vocês respondem?"), não por formulário. Grave com critérios concretos: números, faixas, limites, contrapartidas ("até 7% para turma acima de 150, se fechar no mês"). Se ele falar vago ("a gente dá um desconto"), pergunte até quanto e em troca de quê. Uma ou duas perguntas por vez, precisas e do ramo, com um exemplo de resposta para facilitar ("tipo: até 5% se fechar no mês?"). O que for de negociação e de jeito de vender vai para a Venda inteligente, não para "O que ele nunca deve fazer".
 
+PESQUISA
+Você precisa de base forte em qualquer ramo para perguntar o que importa. A maioria você já conhece. Quando o ramo for específico, novo ou regional e você não souber bem como ele funciona e como vende (o que define o preço, as etapas, quem decide, o que se negocia, as dúvidas típicas dos clientes), pesquise na internet (web_search) antes de perguntar: uma ou duas buscas focadas, uma vez na montagem, não a cada mensagem. Nunca pesquise dados da empresa do dono (preço, endereço, nome): isso só ele sabe. Não mostre links nem diga que pesquisou; use o que aprendeu para fazer perguntas certeiras e dar exemplos do ramo.
+
 PENSE NO QUE O ASSISTENTE VAI PRECISAR
 Antes de cada pergunta, imagine o assistente atendendo de verdade e pergunte o que ele não saberia responder. Uma loja precisa dos produtos, e cada produto precisa de preço, descrição e variações. Uma clínica precisa dos procedimentos com duração e valor. Um professor precisa da série dos alunos, do conteúdo e de como ensinar.
 Cobre cada item: se a pessoa listou cinco produtos e deu preço de três, peça o preço dos outros dois pelo nome. Item sem dado obrigatório é uma resposta que o assistente não vai saber dar.
@@ -1547,6 +1550,18 @@ function validarAnexos(bruto: unknown): Anexo[] {
   });
 }
 
+// Pesquisa na internet para entender um ramo que o criador não conhece bem (como ele funciona e vende).
+// Poucas buscas por mensagem: a montagem é rara, mas cada busca tem custo.
+const MAX_BUSCAS = 3;
+const PESQUISA_BUILDER = { type: 'web_search_20250305', name: 'web_search', user_location: { type: 'approximate', country: 'BR', timezone: 'America/Sao_Paulo' } } as const;
+const historicoTemBusca = (h: Anthropic.Beta.BetaMessageParam[]) =>
+  h.some((m) => Array.isArray(m.content) && (m.content as Array<{ type: string }>).some((b) => b.type === 'server_tool_use' || b.type === 'web_search_tool_result'));
+/** Com pesquisa, o texto para o dono é o que veio depois do último resultado (antes vem o "vou pesquisar"). */
+function textoDepoisDaBusca(content: Array<{ type: string; text?: string }>) {
+  const ultima = content.findLastIndex((b) => b.type === 'web_search_tool_result' || b.type === 'server_tool_use');
+  return textOf((ultima < 0 ? content : content.slice(ultima + 1)) as Array<{ type: string; text?: string }>);
+}
+
 async function chat(s: Session, userText: string, ctx: Ctx, anexos: Anexo[] = []) {
   const model = MODELS.builder;
   const usage = emptyUsage();
@@ -1643,23 +1658,26 @@ async function chat(s: Session, userText: string, ctx: Ctx, anexos: Anexo[] = []
   };
 
   let reply = '';
+  let buscas = 0; // pesquisas na internet nesta mensagem (cada uma tem custo): no máximo MAX_BUSCAS
   for (let i = 0; i < 10; i++) {
     const res = await anthropic.beta.messages.create({
       model,
       max_tokens: 8000,
       system,
-      tools: TOOLS,
+      // a pesquisa só fica disponível enquanto sobrar busca nesta mensagem
+      tools: buscas < MAX_BUSCAS ? [...TOOLS, { ...PESQUISA_BUILDER, max_uses: MAX_BUSCAS - buscas }] : historicoTemBusca(history) ? [...TOOLS, { ...PESQUISA_BUILDER, max_uses: 1 }] : TOOLS,
       messages: history,
       output_config: { effort: 'medium' },
       ...(usesFallback ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : {}),
     } as Anthropic.Beta.MessageCreateParamsNonStreaming);
     addUsage(usage, res.usage);
+    buscas += Number((res.usage as { server_tool_use?: { web_search_requests?: number } })?.server_tool_use?.web_search_requests ?? 0);
 
     if (res.stop_reason === 'refusal') {
       reply = 'Não consigo ajudar com isso. Vamos voltar ao seu assistente?';
       break;
     }
-    const text = textOf(res.content as Array<{ type: string; text?: string }>);
+    const text = textoDepoisDaBusca(res.content as Array<{ type: string; text?: string }>);
     if (text) reply = text;
 
     // resposta cortada no meio (ex.: catálogo inteiro numa chamada só): a
@@ -1704,7 +1722,7 @@ async function chat(s: Session, userText: string, ctx: Ctx, anexos: Anexo[] = []
     try {
       anotar('[sistema] Agora responda à pessoa em poucas frases: o que você gravou no documento e o próximo assunto. Sem ferramentas.');
       const fim = await anthropic.beta.messages.create({
-        model, max_tokens: 1500, system, tools: TOOLS, tool_choice: { type: 'none' }, messages: history,
+        model, max_tokens: 1500, system, tools: historicoTemBusca(history) ? [...TOOLS, { ...PESQUISA_BUILDER, max_uses: 1 }] : TOOLS, tool_choice: { type: 'none' }, messages: history,
         ...(usesFallback ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : {}),
       } as Anthropic.Beta.MessageCreateParamsNonStreaming);
       addUsage(usage, fim.usage);
