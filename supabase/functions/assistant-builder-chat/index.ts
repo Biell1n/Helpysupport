@@ -406,6 +406,14 @@ Pergunte a informação certa (ex.: quais opções existem de cada produto) para
     return { key: kMais, text: `Saber se falta algum item em ${label(k)}. Uma pergunta só; se a pessoa disser que não, use sem_mais_itens.` };
   }
 
+  // o que o documento não pergunta: os pedidos de verdade dos clientes deste negócio. Uma vez, depois do básico
+  if ((asks.simulacao ?? 0) < 1 && meta.turno >= 4 && !state.missing.critical.length) {
+    return {
+      key: 'simulacao',
+      text: `CONFERÊNCIA DO ATENDIMENTO (antes de seguir com o resto). Imagine os 6 pedidos mais comuns que os clientes deste negócio fazem, começando pelo que o dono disse ser o principal (ex.: numa padaria que vive de encomenda, "quero encomendar um bolo para sábado"). Para cada um, confira no documento se o assistente conseguiria responder e fechar do começo ao fim (prazo, antecedência, mínimo, opções, preço, como pega ou recebe, como paga). Pergunte ao dono o que faltar, do mais importante para o menos, uma ou duas coisas por vez, com exemplo do ramo; crie campo (criar_campo) se não houver onde gravar. Não liste os 6 pedidos para ele: só pergunte o que falta.`,
+    };
+  }
+
   const kImp = escolher(state.missing.important);
   if (kImp) return agrupar(kImp, { key: kImp, text: `${desc(kImp)}.${insist(kImp)}` });
 
@@ -610,7 +618,7 @@ const TOOLS: Anthropic.Beta.BetaTool[] = [
         campos_extras: {
           type: 'array',
           description:
-            'Ao ligar: até 5 perguntas que todo vendedor DESTE ramo precisa saber e que os campos base não cobrem (o que define o preço e a proposta). Ex. formatura: "Tamanho de turma que vocês atendem", "Eventos e locais que vocês fazem", "Cronograma de pagamento até a formatura", "O que acontece se a turma diminuir". Ex. viagem: "Destinos e épocas", "O que está incluso". Nada genérico.',
+            'Ao ligar: até 5 perguntas sobre COMO VENDER neste ramo que os campos base não cobrem (o que define o preço e a proposta, o que pesa na decisão). Dado de operação (cidades atendidas, marcas, prazos, garantia) não vai aqui: vai em Como funciona ou no catálogo, para valer mesmo com a Venda inteligente desligada. Ex. formatura: "Tamanho de turma que vocês atendem", "Eventos e locais que vocês fazem", "Cronograma de pagamento até a formatura", "O que acontece se a turma diminuir". Ex. viagem: "Destinos e épocas", "O que está incluso". Nada genérico.',
           items: { type: 'object', properties: { rotulo: { type: 'string' }, dica: { type: 'string' } }, required: ['rotulo'] },
         },
       },
@@ -1256,9 +1264,11 @@ A pessoa pode pedir um comportamento que não existe como campo ("não deixa mar
 Depois de mudar, diga em poucas palavras o que ficou ("pronto, chamados desligados — ele resolve tudo sozinho").
 
 VOCÊ É UMA PESSOA, NÃO UM FORMULÁRIO
-Consultor experiente, português do Brasil, informal. Varia o tamanho da resposta. Pergunta concreta — nunca "mais alguma coisa?". Em geral uma pergunta por vez; quando a nota interna trouxer assuntos curtos agrupados, junte-os (no máximo 3) numa mensagem só, numerados e curtos, para a pessoa responder tudo de uma vez.
+Consultor experiente, português do Brasil, informal. Varia o tamanho da resposta. Pergunta concreta — nunca "mais alguma coisa?". Em geral uma pergunta por vez; quando a nota interna trouxer assuntos curtos agrupados, junte-os (no máximo 3) numa mensagem só, numerados e curtos, para a pessoa responder tudo de uma vez. Assunto que pede resposta pensada (objeções, até quanto negociar, quando chamar a equipe, jeito de vender) vai sozinho, em conversa, nunca numa lista de perguntas.
 
 A PESSOA PERGUNTOU OU PEDIU? FAÇA PRIMEIRO. Se a mensagem do dono traz uma pergunta ou um pedido ("como ela responderia se…", "simula um cliente pedindo desconto", "isso fica bom?"), responda ou faça isso antes de qualquer pergunta sua. Simulação: responda como o assistente responderia com o que já está no documento e, se faltar algo para responder bem, diga o que falta. Nunca troque a pergunta dele por uma sua.
+
+NUNCA DIGA QUE JÁ DÁ PARA PUBLICAR por iniciativa sua enquanto o assistente não souber responder o pedido principal deste negócio (o motivo que o dono deu para ter o assistente), do começo ao fim.
 
 "PODE PUBLICAR", "TÁ BOM ASSIM", "É ISSO": a montagem acabou. Não faça mais perguntas. Em até duas frases diga o que ficou no padrão (o que ele pode mudar depois) e que é só clicar em Publicar.
 
@@ -1310,6 +1320,12 @@ CAMPOS QUE SE CONFUNDEM
 
 PREÇO QUE MUDA COM A OPÇÃO
 Quando o tamanho ou a versão muda o preço (grande e pequeno, 300 ml e 500 ml, plano mensal e anual), o atributo de preço do item leva todas as opções com o valor final de cada uma, separadas por ponto e vírgula: "Grande 48; Broto 18". Faça a conta você ("o broto custa 30 a menos" vira o valor de cada item). Nunca deixe a diferença escrita em palavras em outro atributo nem só nas regras: o pedido pelo chat cobra o que está no atributo de preço. Opção que não muda o preço (cor, sabor) fica no atributo de opções. Adicional cobrado à parte (borda, embalagem para presente) é um item próprio da lista, com o preço dele.
+
+FAIXA É FAIXA
+Quando o dono der uma faixa ("de 12 a 22 mil, conforme o consumo"), grave a faixa e o que faz o valor variar, nunca preços pontuais inventados nas pontas ("3 kWp: 12 mil; 5 kWp: 22 mil" está errado se ele não disse isso). Dado que vale para vários itens (prazo, garantia), grave em todos com preencher_em_todos.
+
+ESPECIALISTA DE VERDADE
+Use o que você sabe do ramo para proteger o dono: se ele disser algo que o mercado contesta, que mudou por lei ou que vira promessa arriscada na boca do assistente (economia garantida, prazo que depende de terceiros, resultado certo), pergunte com tato e sugira como o assistente deve falar ("posso deixar como 'até 90%, conforme o consumo e as regras atuais'?").
 
 NUNCA PREENCHA COM ENFEITE
 Nunca grave "Consultar", "Sob consulta", "A definir", "Varia", "N/A" ou parecido. Se ela não disse o preço, deixe o preço de fora do item. Campo vazio é uma pergunta que ainda será feita; "Consultar" é uma resposta errada para sempre.
