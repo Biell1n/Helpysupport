@@ -70,6 +70,8 @@ export interface Section {
   fields: FieldDef[];
   collections: CollectionDef[];
   dynamic?: boolean;
+  /** tem o próprio progresso (Venda inteligente): não entra na porcentagem da montagem */
+  separado?: boolean;
 }
 
 export interface Schema {
@@ -119,6 +121,8 @@ export interface Meta {
   campos_ramo?: Record<string, boolean>;
   /** o construtor já foi lembrado de dizer quais campos do ramo servem */
   ramo_cobrado?: boolean;
+  /** Venda inteligente ligada: o assistente aprende como a empresa vende e negocia dentro dos critérios dela */
+  venda_inteligente?: boolean;
   ask_counts: Record<string, number>;
   ask_turnos: Record<string, number>;
   turno: number;
@@ -342,10 +346,6 @@ const OPERACAO: Record<string, FieldDef[]> = {
     { key: 'garantia_trocas', label: 'Se der problema: troca, devolução e garantia', type: 'textarea', importance: 'important', hint: 'O que vocês fazem quando algo vem errado, com defeito ou a pessoa desiste, e em que prazo' },
     { key: 'promocoes', label: 'Promoções e condições', type: 'textarea', importance: 'optional', hint: 'Desconto, cupom, combo ou condição especial que esteja valendo' },
     {
-      key: 'negociacao', label: 'Como vocês negociam', type: 'textarea', importance: 'important',
-      hint: 'O que o assistente pode ceder sozinho (desconto, parcelas, brinde), até quanto, em troca de quê, e o que só a equipe decide. Ex.: até 5% para fechar na semana; acima disso, com o vendedor.',
-    },
-    {
       key: 'fora_do_catalogo', label: 'Quando pedirem algo que vocês não têm', type: 'select', importance: 'optional',
       options: ['Montar com o que temos e indicar o que procurar fora, com preço de mercado', 'Só oferecer o que temos e chamar a equipe para o resto'],
       hint: 'Para quem vende peças ou materiais que o cliente junta num conjunto. O assistente sempre monta a melhor opção com o que vocês têm. Aqui você decide se, para o que falta, ele pode indicar o item certo para buscar fora, com o preço médio do mercado (sem citar outras lojas).',
@@ -396,13 +396,34 @@ const OPERACAO: Record<string, FieldDef[]> = {
 };
 
 /**
+ * Venda inteligente: para quem vende conversando (orçamento, proposta, pacote sob medida,
+ * negociação). Liga só quando faz sentido para o negócio; preço fixo de tabela não precisa.
+ * Tem o próprio progresso: é o quanto o assistente já sabe de como a empresa vende.
+ */
+export const VENDA_INTELIGENTE: Section = {
+  key: 'venda',
+  label: 'Venda inteligente',
+  note: 'Como vocês vendem e negociam. O assistente conduz a conversa do mesmo jeito e, no que não souber, chama a equipe.',
+  separado: true,
+  fields: [
+    { key: 'venda_etapas', label: 'Como a venda acontece', type: 'textarea', importance: 'important', hint: 'Do primeiro contato ao fechamento: o que vocês perguntam, quando mandam proposta, se tem reunião, como fecha.' },
+    { key: 'venda_cliente', label: 'Quem compra e quem decide', type: 'textarea', importance: 'important', hint: 'Quem costuma chamar, quem decide e quem paga. Ex.: a comissão escolhe, os pais pagam.' },
+    { key: 'venda_preco', label: 'Como sai o preço', type: 'textarea', importance: 'important', hint: 'O que faz o valor mudar e as faixas de preço. Ex.: por pessoa, cai com grupo maior; pacote completo de R$ X a R$ Y.' },
+    { key: 'negociacao', label: 'O que dá para negociar', type: 'textarea', importance: 'important', hint: 'O que o assistente pode ceder sozinho (desconto, parcelas, brinde), até quanto e em troca de quê.' },
+    { key: 'venda_objecoes', label: 'Objeções e como vocês respondem', type: 'textarea', importance: 'important', hint: '"Tá caro", "a outra faz mais barato", "vou pensar": o que vocês costumam responder.' },
+    { key: 'venda_equipe', label: 'O que fica com a equipe', type: 'textarea', importance: 'important', hint: 'O que só uma pessoa resolve. Ex.: assinar contrato, desconto acima do limite, reunião presencial.' },
+  ],
+  collections: [],
+};
+
+/**
  * Campos de "Como funciona" que mudam de nome, ou nem existem, conforme o ramo:
  * pizzaria não tem "tons e cores", escritório de advocacia não tem "trocas".
  * Ao definir o negócio, o construtor diz de cada um se serve e com que nome.
  */
-export const DO_RAMO = ['variacoes', 'garantia_trocas', 'entrega', 'promocoes', 'negociacao', 'fora_do_catalogo'];
+export const DO_RAMO = ['variacoes', 'garantia_trocas', 'entrega', 'promocoes', 'fora_do_catalogo'];
 /** Estes só entram na ficha quando o construtor diz que servem para o ramo. */
-const SO_SE_SERVIR = ['fora_do_catalogo', 'negociacao'];
+const SO_SE_SERVIR = ['fora_do_catalogo'];
 
 /** Os campos do ramo que existem neste modelo de negócio. */
 export const camposDoRamo = (model: Modelo | null) =>
@@ -622,6 +643,7 @@ export function buildSchema(metaIn: Partial<Meta>, config?: Config): Schema {
       ...CORE_HEAD.map(prep),
       prep(operacao),
       ...(catalogo ? [prep(catalogo)] : []),
+      ...(meta.venda_inteligente && model && VENDE.includes(model) ? [prep(VENDA_INTELIGENTE)] : []),
       ...CORE_TAIL.map(prep),
     ],
   };

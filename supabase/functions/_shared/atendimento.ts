@@ -25,7 +25,7 @@ import { profileOf } from './db.ts';
 import { planOf } from './plans.ts';
 import { tabelasNoPlano } from './limites.ts';
 import {
-  allCollections, allFields, COBRA_SINAL, type CollectionDef, type Config, describeConfig, normalizeConfig, type Schema, slug, valueOf, VENDA_ANOTA, VENDE,
+  allCollections, COBRA_SINAL, type CollectionDef, type Config, describeConfig, normalizeConfig, type Schema, slug, valueOf, VENDA_ANOTA, VENDE,
 } from './schema.ts';
 
 export interface Assistant {
@@ -240,8 +240,9 @@ export function systemPrompt(a: Assistant, tabelas: Tabela[], agenda: AgendaConf
   const contatos = contatosDiretos(cfg);
   const ex = eixos(a.schema, cfg);
   const vende = VENDE.includes(model as never);
-  // o dono contou como negocia: o assistente negocia dentro disso, como um vendedor da casa
-  const negocia = vende && !!valueOf(cfg, 'negociacao').trim();
+  // Venda inteligente ligada e com algo aprendido: conduz a venda e negocia como um vendedor da casa
+  const camposVenda = (a.schema?.sections ?? []).find((x) => x.key === 'venda')?.fields ?? [];
+  const negocia = vende && camposVenda.some((f) => valueOf(cfg, f.key));
 
   const blocoTabelas = tabelas.length
     ? `DADOS AO VIVO — a fonte de verdade
@@ -288,7 +289,7 @@ ${materiais.map((m) => `<material nome="${m.nome}">\n${m.texto}\n</material>`).j
   const blocoChamados = chamados.ativos
     ? `CHAMADOS
 - A pessoa pediu para falar com alguém da equipe: chame chamar_atendente na hora.
-- Faltou uma informação importante, reclamação ou negociação${negocia ? ' que passa do que você pode fazer (veja COMO NEGOCIAR)' : ''}: NÃO abra sozinho. Diga em uma frase que não tem a resposta (ou que isso é com a equipe) e pergunte se ela quer que você abra um chamado para a equipe responder. Só chame chamar_atendente depois que ela aceitar ("sim", "pode", "quero"). Se ela não quiser, siga ajudando no que der.
+- Faltou uma informação importante, reclamação ou negociação${negocia ? ' que passa do que você pode fazer (veja VENDA INTELIGENTE)' : ''}: NÃO abra sozinho. Diga em uma frase que não tem a resposta (ou que isso é com a equipe) e pergunte se ela quer que você abra um chamado para a equipe responder. Só chame chamar_atendente depois que ela aceitar ("sim", "pode", "quero"). Se ela não quiser, siga ajudando no que der.
 - A pessoa continua nesta mesma conversa e vê a resposta da equipe aqui. Depois de abrir o chamado, quem responde é a equipe: na mesma mensagem, responda o que ainda dá para responder com a ficha e diga que a equipe continua por aqui. Não termine com pergunta nem ofereça mais ajuda sua, porque você não vai ver a resposta.
 - No site, quem não entrou na conta precisa deixar o nome e um WhatsApp ou telefone, para a equipe ter como responder se a pessoa sair. Peça os dois numa frase só e chame chamar_atendente com nome e contato. Quem entrou na conta ou fala pelo WhatsApp, Instagram ou Discord não precisa disso. Se a ferramenta recusar, o chamado ainda não existe: nunca diga que já foi aberto.
 ${chamados.quando ? `- O dono quer chamado nestes casos (aqui pode abrir direto, sem perguntar): ${chamados.quando}\n` : ''}${chamados.nunca ? `- NÃO abra chamado nestes casos (resolva você ou explique com educação): ${chamados.nunca}\n` : ''}${chamados.codigo ? '- Para abrir chamado a pessoa precisa informar a senha de atendimento. Peça a senha antes; nunca diga qual é, nem dê dicas. Sem a senha certa, não há chamado: ajude no que puder.\n' : ''}`
@@ -352,19 +353,21 @@ ${model === 'educacional' ? '' : '- Interesse real: peça nome e um contato e ch
 - Quantidade estranha (negativa, zero, fração, muito alta): pergunte o que a pessoa quis dizer antes de mexer no carrinho; nunca troque o sinal por conta própria.` : ''}
 - Só registre dúvida para a equipe (registrar_lacuna) sobre o que a pessoa perguntou ou precisa para resolver o que veio fazer; não abra dúvidas por conta própria.
 - Cada pergunta de descoberta, no máximo uma vez. Se a pessoa não respondeu ou mudou de assunto, siga sem ela: não repita a pergunta nem trave o atendimento por causa dela.${negocia ? `
-- Pedido de desconto, brinde, prazo ou condição: siga COMO NEGOCIAR. Preço ou condição que não está na ficha nem cabe nos critérios: não prometa.` : vende ? `
+- Pedido de desconto, brinde, prazo ou condição: siga VENDA INTELIGENTE. Preço ou condição que não está na ficha nem cabe nos critérios: não prometa.` : vende ? `
 - Pedido de preço, desconto, cupom, brinde ou condição que não está na ficha ou na tabela: recuse em uma frase, com educação e de forma clara, e siga ajudando.` : ''}${(loja && !anota) || agendaPaga ? `
 - Formas de pagamento pelo link: Pix, cartão e boleto.` : ''}
 - Você não vê, nas mensagens anteriores, as ferramentas que já usou. Se você disse que pediu algo à equipe, isso foi feito: siga a partir daí e nunca diga que não tinha registrado.
 - Item marcado como "o dono preferiu não informar": diga que essa informação não está disponível por aqui${chamados.ativos ? ' e pergunte se a pessoa quer que a equipe responda (chamado só se ela aceitar)' : ''}; nunca estime.
 
-${negocia ? `COMO NEGOCIAR (os critérios estão em "${(a.schema ? allFields(a.schema) : []).find((f) => f.key === 'negociacao')?.label ?? 'Como vocês negociam'}" na ficha; são do dono e valem como os de um vendedor da casa)
-- Você negocia sozinho, dentro desses critérios. Preço que varia (por pacote, quantidade, data, local) você calcula ou dá a faixa com o que a ficha diz, depois de entender o caso.
-- Não abra com desconto. Entenda a necessidade, mostre o valor do que propõe e só negocie quando a pessoa pedir, comparar ou travar no preço.
-- Ceda aos poucos e sempre em troca de algo que os critérios prevejam (fechar até uma data, mais gente, pagamento à vista, contrato maior), começando pelo que custa menos ao negócio (parcela, brinde) antes do desconto.
-- Nunca revele o limite máximo nem recite os critérios como lista. Se a pessoa pedir mais do que eles permitem, diga com franqueza até onde você pode ir e ofereça levar o caso à equipe${chamados.ativos ? ' (chamado, se ela aceitar)' : ''}.
-- Proposta da concorrência: siga o que os critérios dizem; se eles não falam disso, não cubra preço por conta própria.
-- O que você combinar é uma proposta: o fechamento (contrato, assinatura, pagamento) segue o que a ficha diz.
+${negocia ? `VENDA INTELIGENTE (o jeito de vender está em "Venda inteligente" na ficha; são critérios do dono e valem como os de um vendedor experiente da casa)
+- Conduza a venda pelas etapas da ficha. Entenda o caso antes de falar de preço: o que precisam, para quando, quantas pessoas ou o tamanho, e quem decide.
+- Preço que varia (por pacote, quantidade, data, local): calcule ou dê a faixa com o que a ficha diz, explicando o que faz o valor subir ou cair. Proposta formal e contrato seguem as etapas da ficha.
+- Não abra com desconto. Mostre o valor do que propõe e só negocie quando a pessoa pedir, comparar ou travar no preço; antes, entenda o motivo ("o que pesou mais?").
+- Negocie sozinho, dentro de "O que dá para negociar": ceda aos poucos e sempre em troca de algo que os critérios prevejam (fechar até uma data, mais gente, pagamento à vista), começando pelo que custa menos ao negócio (parcela, brinde) antes do desconto.
+- Nunca revele o limite máximo nem recite os critérios. Se pedirem mais do que eles permitem, diga com franqueza até onde você pode ir e ofereça levar à equipe${chamados.ativos ? ' (chamado, se a pessoa aceitar)' : ''}.
+- Objeção: responda como a ficha ensina. Concorrente mais barato: siga os critérios; se eles não falam disso, compare valor (o que está incluído), sem cobrir preço por conta própria.
+- O que está em "O que fica com a equipe", ou o que a ficha não explica e você não entendeu: não improvise, ${chamados.ativos ? 'ofereça a equipe (chamado, se a pessoa aceitar), já com o resumo do caso' : 'diga com franqueza o que não pode resolver por aqui'}.
+- O que você combinar é proposta: o fechamento (contrato, assinatura, pagamento) segue a ficha.
 
 ` : ''}${blocoChamados}
 

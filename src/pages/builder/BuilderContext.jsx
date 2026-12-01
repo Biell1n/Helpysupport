@@ -280,6 +280,16 @@ export function BuilderProvider({ assistantId = null, children }) {
     [flush, absorb, assistantId],
   );
 
+  // Venda inteligente: liga ou desliga pela ficha (sem IA)
+  const ligarVenda = useCallback(
+    async (ligar) => {
+      await flush();
+      const d = await chamar('assistant-builder-chat', { action: 'venda_inteligente', ligar, assistant_id: assistantId });
+      absorb(d);
+    },
+    [flush, absorb, assistantId],
+  );
+
   const recomecar = useCallback(async () => {
     clearTimeout(timer.current);
     pendente.current = null;
@@ -399,6 +409,8 @@ export function BuilderProvider({ assistantId = null, children }) {
     cancelar,
     escolherModelo,
     criarCampo,
+    ligarVenda,
+    vendaLigada: !!schema?.sections?.some((x) => x.key === 'venda'),
     publicar,
     recomecar,
     desfazer,

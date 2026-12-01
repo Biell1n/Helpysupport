@@ -489,7 +489,7 @@ const TOOLS: Anthropic.Beta.BetaTool[] = [
         campos_do_ramo: {
           type: 'array',
           description:
-            'Obrigatório para quem vende (produto, servico, curso, assinatura, agendamento). A ficha tem campos que só fazem sentido em alguns ramos. Para cada um, diga se serve para ESTE negócio e, se servir, dê o nome e a dica na língua dele. variacoes (só em produto): o que o cliente escolhe em cada item. Pizzaria: "Tamanhos e sabores". Loja de roupa: "Cores e tamanhos". Maquiagem: "Tons e cores". Não serve quando os itens não têm opção. garantia_trocas: o que acontece quando dá problema. Comida: "Se o pedido vier errado". Eletrônico: "Garantia e trocas". Não serve quando não existe o que trocar, devolver nem garantir (ex.: triagem de escritório). entrega (só em produto): como o pedido chega. Delivery: "Entrega e retirada". Loja online: "Entrega e frete". promocoes: desconto, combo, cupom. negociacao: serve quando o preço sai de conversa e se negocia (orçamento, proposta, pacote sob medida, venda de valor alto: formatura, eventos, imóveis, B2B, obra, serviço sob medida); serve=false para preço de tabela que não se negocia (pizzaria, loja comum, consulta de preço fixo). Rótulo na língua do ramo; dica com um exemplo de critério daquele ramo. fora_do_catalogo: serve SÓ para quem vende peças, componentes ou materiais que o cliente junta num conjunto e pode completar em outro lugar (informática, autopeças, construção, eletrônica); em qualquer outro ramo, serve=false. Este é de escolha fixa: diga só se serve, sem rotulo nem dica.',
+            'Obrigatório para quem vende (produto, servico, curso, assinatura, agendamento). A ficha tem campos que só fazem sentido em alguns ramos. Para cada um, diga se serve para ESTE negócio e, se servir, dê o nome e a dica na língua dele. variacoes (só em produto): o que o cliente escolhe em cada item. Pizzaria: "Tamanhos e sabores". Loja de roupa: "Cores e tamanhos". Maquiagem: "Tons e cores". Não serve quando os itens não têm opção. garantia_trocas: o que acontece quando dá problema. Comida: "Se o pedido vier errado". Eletrônico: "Garantia e trocas". Não serve quando não existe o que trocar, devolver nem garantir (ex.: triagem de escritório). entrega (só em produto): como o pedido chega. Delivery: "Entrega e retirada". Loja online: "Entrega e frete". promocoes: desconto, combo, cupom. fora_do_catalogo: serve SÓ para quem vende peças, componentes ou materiais que o cliente junta num conjunto e pode completar em outro lugar (informática, autopeças, construção, eletrônica); em qualquer outro ramo, serve=false. Este é de escolha fixa: diga só se serve, sem rotulo nem dica.',
           items: {
             type: 'object',
             properties: {
@@ -587,6 +587,12 @@ const TOOLS: Anthropic.Beta.BetaTool[] = [
     description:
       'Volta o documento para como estava antes da última mudança (ou das últimas, até 5). Use quando a pessoa pedir para voltar, desfazer, ou disser que apagou ou mudou algo sem querer. Depois confira o estado e diga o que voltou.',
     input_schema: { type: 'object', properties: { passos: { type: 'integer', description: 'Quantas mudanças voltar. Padrão 1.' } } },
+  },
+  {
+    name: 'venda_inteligente',
+    description:
+      'Liga ou desliga a Venda inteligente. Ligue SÓ depois que o dono aceitar. Ofereça quando o negócio vende conversando e o preço sai de orçamento, proposta ou pacote sob medida, com negociação (formatura, eventos, festas, viagens, imóveis, obras, projetos, B2B, serviço sob medida). Nunca ofereça para preço fixo de tabela (mercado, pizzaria, lanchonete, loja comum, consulta de valor fixo).',
+    input_schema: { type: 'object', properties: { ligar: { type: 'boolean' } }, required: ['ligar'] },
   },
   {
     name: 'sem_mais_itens',
@@ -903,6 +909,17 @@ async function runTool(ctx: Ctx, name: string, input: Record<string, unknown>): 
       return { ok: true };
     }
 
+    case 'venda_inteligente': {
+      const ligar = input.ligar !== false;
+      if (ligar && !VENDE.includes(s.meta.business_model as Modelo)) return { erro: 'A Venda inteligente é para quem vende. Defina o negócio primeiro.' };
+      s.meta.venda_inteligente = ligar;
+      rebuild();
+      touched.add('venda');
+      return ligar
+        ? { ok: true, mensagem: 'Ligada. A seção "Venda inteligente" apareceu na ficha, com a porcentagem dela. Aprenda com o dono, conversando, como vocês vendem: etapas, quem decide, como sai o preço, o que dá para negociar (até quanto e em troca de quê), objeções e o que fica com a equipe. Conversas exportadas do WhatsApp ajudam muito: sugira, uma vez.' }
+        : { ok: true, mensagem: 'Desligada. O que já foi escrito fica guardado se ligar de novo.' };
+    }
+
     case 'sem_mais_itens': {
       const k = String(input.lista);
       if (!cfg.declined.more.includes(k)) cfg.declined.more.push(k);
@@ -910,7 +927,8 @@ async function runTool(ctx: Ctx, name: string, input: Record<string, unknown>): 
     }
 
     case 'dispensar_restantes': {
-      for (const f of allFields(s.schema)) if (!valueOf(cfg, f.key) && cfg.fields[f.key]?.status !== 'ignorado') cfg.fields[f.key] = { value: '', status: 'ignorado' };
+      // a Venda inteligente tem o próprio ritmo: "dispensar o resto" da montagem não apaga o que falta aprender dela
+      for (const f of s.schema.sections.filter((x) => !x.separado).flatMap((x) => x.fields)) if (!valueOf(cfg, f.key) && cfg.fields[f.key]?.status !== 'ignorado') cfg.fields[f.key] = { value: '', status: 'ignorado' };
       for (const c of allCollections(s.schema)) {
         if ((cfg.collections[c.key]?.length ?? 0) < (c.min ?? 1) && !cfg.declined.collections.includes(c.key)) cfg.declined.collections.push(c.key);
         if (!cfg.declined.more.includes(c.key)) cfg.declined.more.push(c.key);
@@ -1129,6 +1147,10 @@ Se uma ferramenta devolver erro, corrija e tente de novo ou pergunte à pessoa.
 PRIMEIRO, ENTENDA O NEGÓCIO
 Assim que ficar claro o que a pessoa faz, chame definir_negocio com o modelo certo e, de preferência, desenhe o catálogo sob medida e reescreva os rótulos do núcleo na língua dela. Para quem vende, mande junto campos_do_ramo: a ficha só mostra os campos que servem para aquele ramo, com o nome que aquele ramo usa (uma pizzaria tem "Tamanhos e sabores", nunca "Tons e cores").
 Atenção ao arquétipo: quem ENSINA ou TIRA DÚVIDA de aluno é "educacional" — o catálogo não tem preço. Quem ajuda cliente com problema é "suporte".
+
+VENDA INTELIGENTE
+Se o negócio vende conversando (o preço sai de orçamento, proposta ou pacote sob medida e se negocia: formatura, eventos, viagens, imóveis, obras, projetos, B2B), ofereça uma vez, em uma frase simples: ligar a Venda inteligente, em que o assistente aprende como eles vendem e negociam e conduz a venda do mesmo jeito, dentro dos limites deles, chamando a equipe no que não souber. Ligue (venda_inteligente) só se o dono aceitar. Preço fixo de tabela não precisa disso: não ofereça.
+Ligada, ela tem seção e porcentagem próprias. Aprenda conversando, como um gerente de vendas treinando um vendedor novo: pergunte pelo jeito real de vender ("como costuma ser a primeira conversa com uma turma?", "quando alguém diz que a concorrente faz mais barato, o que vocês respondem?"), não por formulário. Grave com critérios concretos: números, faixas, limites, contrapartidas ("até 7% para turma acima de 150, se fechar no mês"). Se ele falar vago ("a gente dá um desconto"), pergunte até quanto e em troca de quê.
 
 PENSE NO QUE O ASSISTENTE VAI PRECISAR
 Antes de cada pergunta, imagine o assistente atendendo de verdade e pergunte o que ele não saberia responder. Uma loja precisa dos produtos, e cada produto precisa de preço, descrição e variações. Uma clínica precisa dos procedimentos com duração e valor. Um professor precisa da série dos alunos, do conteúdo e de como ensinar.
@@ -1361,7 +1383,7 @@ async function lerConversaDoWhatsapp(nome: string, zap: { mensagens: number; tex
   const resumo = textOf(res.content as Array<{ type: string; text?: string }>).trim().slice(0, 4000);
   return `O dono mandou conversas exportadas do WhatsApp ("${nome}", ${zap.mensagens} mensagens; telefones e e-mails removidos; o arquivo não fica guardado). ` +
     `Leitura automática de como a empresa atende e vende:\n${resumo}\n\n` +
-    `Use isto para preencher a ficha (inclusive como vocês negociam). Preços, descontos e limites tirados de conversas antigas podem ter mudado: confirme com o dono antes de dar como certos, numa pergunta curta.`;
+    `Use isto para preencher a ficha. Se a conversa mostra venda negociada e a Venda inteligente está desligada, ofereça ligá-la; ligada, use isto para preencher a seção dela. Preços, descontos e limites tirados de conversas antigas podem ter mudado: confirme com o dono antes de dar como certos, numa pergunta curta.`;
 }
 
 /**
@@ -1777,6 +1799,17 @@ Deno.serve(async (req) => {
       s.meta.business_model = modelo;
       if (body.ramo) s.meta.ramo = String(body.ramo).slice(0, 80);
       s.meta.catalogo = null;
+      await saveSession(s);
+      return json(sessionPayload(s));
+    }
+
+    if (action === 'venda_inteligente') {
+      // ligar/desligar pela ficha, sem IA
+      const s = await loadSession(user.id, assistantId);
+      const ligar = !!body.ligar;
+      if (ligar && !VENDE.includes(s.meta.business_model as Modelo)) throw new UserError('A Venda inteligente é para quem vende.');
+      s.meta.venda_inteligente = ligar;
+      s.schema = buildSchema(s.meta, s.config);
       await saveSession(s);
       return json(sessionPayload(s));
     }
