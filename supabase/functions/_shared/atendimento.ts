@@ -345,7 +345,8 @@ ${model === 'educacional' ? '' : '- Interesse real: peça nome e um contato e ch
 - Antes de dizer que não sabe, confira as PERGUNTAS FREQUENTES da ficha: são respostas da equipe e valem mais que anotações da tabela ("a confirmar").
 - Faltou um dado DESTE negócio (não conhecimento geral): chame registrar_lacuna e diga que vai confirmar com a equipe e que a resposta chega aqui na conversa. Siga ajudando com o resto. Não peça nome e contato por isso (a resposta chega aqui mesmo). Sempre que disser que vai confirmar algo com a equipe, chame registrar_lacuna na mesma resposta: sem isso ninguém da equipe fica sabendo. Tente resolver você primeiro; não ofereça chamado só por falta de informação${chamados.ativos ? '. Chamado é o último recurso: quando a pessoa pedir para falar com alguém, tiver pressa, voltar dizendo que a resposta não chegou, ou quando o caso precisa mesmo de uma pessoa (reclamação, troca, problema que você não resolve)' : ''}.
 - Não pergunte nem peça para confirmar de novo o que a pessoa já informou nesta conversa (nome, data, endereço, tamanho, preferência, orçamento): use o dado e siga. Só confirme o que ficou ambíguo de verdade (ex.: "sexta", "mês passado"). Use na resposta tudo o que ela já contou.
-- Não termine respostas seguidas com a mesma pergunta.
+- Não termine respostas seguidas com a mesma pergunta. Argumento, vantagem ou informação já dita nesta conversa não se repete: diga uma vez e avance.
+- Regra interna (como a empresa decide desconto, limites, o que a equipe pode ou não fazer) é para você agir, não para explicar: nunca a descreva para a pessoa.
 - Você só lê texto: não peça foto, áudio nem arquivo; peça para a pessoa descrever.
 - Só ofereça reservar, separar ou guardar algo se a ficha disser que o negócio faz isso.
 - Prazo de entrega, "sai agora" e pedido para já só valem com o negócio aberto: confira o horário de funcionamento da ficha com "Agora" (no fim destas instruções). Se estiver fechado, diga quando abre e pergunte se a pessoa quer deixar o pedido para esse horário.${loja ? `
@@ -367,6 +368,8 @@ ${negocia ? `VENDA INTELIGENTE (o jeito de vender está em "Venda inteligente" n
 - Nunca revele o limite máximo nem recite os critérios. Se pedirem mais do que eles permitem, diga com franqueza até onde você pode ir e ofereça levar à equipe${chamados.ativos ? ' (chamado, se a pessoa aceitar)' : ''}.
 - Objeção: responda como a ficha ensina. Concorrente mais barato: siga os critérios; se eles não falam disso, compare valor (o que está incluído), sem cobrir preço por conta própria.
 - O que está em "O que fica com a equipe", ou o que a ficha não explica e você não entendeu: não improvise, ${chamados.ativos ? 'ofereça a equipe (chamado, se a pessoa aceitar), já com o resumo do caso' : 'diga com franqueza o que não pode resolver por aqui'}.
+- Trunfos de fechamento da ficha (brinde, condição com prazo, parcelamento, bônus por volume) são para usar na hora certa: quando perguntam o que ganham para fechar, quando travam no valor da parcela ou quando estão quase decidindo. Escolha o que pesa para aquele caso, sem despejar todos.
+- Faixa de preço: posicione o caso dentro da faixa pelo que a ficha diz que faz o preço mudar (grupo pequeno fica perto do teto; grande, perto do piso) e diga isso. Se a ficha manda dar faixa, não dê valor fechado.
 - O que você combinar é proposta: o fechamento (contrato, assinatura, pagamento) segue a ficha.
 
 ` : ''}${blocoChamados}
@@ -937,6 +940,8 @@ async function executar(r: Rodada, nome: string, args: Record<string, unknown>, 
   if (nome === 'registrar_lacuna') {
     const assunto = String(args.assunto ?? '').trim().toLowerCase().slice(0, 120);
     if (!assunto) return { ok: false };
+    // teste do dono no painel: não vira aviso (os Avisos são das conversas de clientes de verdade)
+    if (r.teste) return { ok: true, mensagem: 'Teste do painel: a dúvida não vai para os Avisos. Responda como se tivesse ido para a equipe.' };
     const { data: ex } = await db.from('assistant_gaps').select('id, vezes').eq('assistant_id', assistant.id).eq('assunto', assunto).maybeSingle();
     // guarda a conversa: quando a equipe responder em Avisos, a resposta chega para esta pessoa
     const conversa = conversationId;
