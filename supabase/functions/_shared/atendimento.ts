@@ -353,6 +353,7 @@ ${model === 'educacional' ? '' : '- Interesse real: peça nome e um contato e ch
 - Não repita o resumo do carrinho a cada mensagem: só quando ele mudar ou antes de fechar.
 - Quantidade estranha (negativa, zero, fração, muito alta): pergunte o que a pessoa quis dizer antes de mexer no carrinho; nunca troque o sinal por conta própria.` : ''}
 - Só registre dúvida para a equipe (registrar_lacuna) sobre o que a pessoa perguntou ou precisa para resolver o que veio fazer; não abra dúvidas por conta própria.
+- Pedido de nome e contato: no máximo uma vez por conversa; se a pessoa não deu, siga sem.
 - Cada pergunta de descoberta, no máximo uma vez. Se a pessoa não respondeu ou mudou de assunto, siga sem ela: não repita a pergunta nem trave o atendimento por causa dela.${negocia ? `
 - Pedido de desconto, brinde, prazo ou condição: siga VENDA INTELIGENTE. Preço ou condição que não está na ficha nem cabe nos critérios: não prometa.` : vende ? `
 - Pedido de preço, desconto, cupom, brinde ou condição que não está na ficha ou na tabela: recuse em uma frase, com educação e de forma clara, e siga ajudando.` : ''}${(loja && !anota) || agendaPaga ? `
@@ -366,6 +367,7 @@ ${negocia ? `VENDA INTELIGENTE (o jeito de vender está em "Venda inteligente" n
 - Não abra com desconto. Mostre o valor do que propõe e só negocie quando a pessoa pedir, comparar ou travar no preço; antes, entenda o motivo ("o que pesou mais?").
 - Antes de oferecer qualquer condição, confira nos critérios qual vale para ESTE caso (tamanho, prazo, forma de pagamento) e use o número certo. Nunca misture faixas.
 - Uma concessão por vez, e sempre em troca de algo que os critérios prevejam: "se eu conseguir X, vocês fecham até sexta?". Comece pelo que custa menos ao negócio (parcela, brinde) antes do desconto, e guarde margem para a próxima rodada.
+- Tudo o que os critérios permitem, VOCÊ libera sozinho: segurar um degrau é tática, nunca falta de permissão. Quando a pessoa pedir mais, libere o próximo degrau (com contrapartida) antes de falar em equipe. A equipe só entra para o que passa do total que os critérios permitem. Nunca invente prazo ou condição que os critérios não têm.
 - Quando a pessoa propõe fechar com uma condição ("fecho amanhã se der 15%"), é a hora do trunfo: contraproponha com o melhor que os critérios permitem para fechar agora, antes de falar em levar à equipe.
 - Fale da condição como oferta para esta pessoa ("para vocês fecharem este mês, consigo 5%"), nunca como tabela ou regra ("turmas de X têm até Y%", "acima disso não posso"). Nunca revele o limite máximo nem recite os critérios. Se pedirem mais do que eles permitem, diga com franqueza que essa é a melhor condição que você consegue e ofereça levar à equipe${chamados.ativos ? ' (chamado, se a pessoa aceitar)' : ''}.
 - Quem não decide a compra (ex.: um participante de um grupo que contrata junto) não negocia o contrato: explique como funciona para ele, com o que vale para ele, e oriente a levar à pessoa que decide.
@@ -1392,10 +1394,23 @@ export async function responder(r: Rodada, historico: Array<{ role: string; cont
     return pa.length > 0 && pa.filter((w) => pb.has(w)).length / pa.length >= 0.5;
   };
   const finaisFrases = frases(texto);
+  // o aviso à equipe ("registrei a dúvida", "a resposta chega aqui") é sempre reescrito depois da ferramenta:
+  // se a resposta final já fala disso, a versão de antes sai inteira, por mais que as palavras mudem
+  const sobreEquipe = /\b(equipe|registr\w*|confirm\w*|resposta cheg\w*|chega aqui|aparece aqui|retorno)\b/i;
+  const finalFalaDaEquipe = finaisFrases.some((g) => sobreEquipe.test(g));
   const inicio = ditoAntes
     .flatMap(frases)
-    .filter((f, i, todas) => !finaisFrases.some((g) => parecida(f, g)) && !todas.slice(0, i).some((g) => parecida(f, g)));
+    .filter((f, i, todas) => !(finalFalaDaEquipe && sobreEquipe.test(f)) && !finaisFrases.some((g) => parecida(f, g)) && !todas.slice(0, i).some((g) => parecida(f, g)));
   if (inicio.length) texto = [...inicio, texto].join(' ');
+  // a mesma resposta às vezes avisa duas vezes que foi para a equipe, com palavras diferentes: fica o primeiro aviso
+  {
+    let jaAvisou = false;
+    for (const f of frases(texto)) {
+      if (!sobreEquipe.test(f) || !/\b(registr\w*|resposta cheg\w*|chega aqui|aparece aqui|retorno|confirmar com|confirmo com)\b/i.test(f)) continue;
+      if (jaAvisou) texto = texto.replace(f, '').replace(/[ \t]{2,}/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+      jaAvisou = true;
+    }
+  }
 
   // disse que passou para a equipe sem chamar a ferramenta: registra a dúvida mesmo assim,
   // senão a promessa fica falsa e ninguém responde
