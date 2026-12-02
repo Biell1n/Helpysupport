@@ -453,7 +453,8 @@ Pergunte a informação certa (ex.: quais opções existem de cada produto) para
 function marcarPergunta(s: Session, goal: Goal) {
   if (!goal.key) return;
   if (goal.key === 'revisao') s.meta.review_done = true;
-  for (const k of [goal.key, ...(goal.extras ?? []).map((e) => e.key)]) {
+  // item do roteiro citado só como "depois" ainda não foi perguntado: não conta tentativa
+  for (const k of [goal.key, ...(goal.extras ?? []).map((e) => e.key).filter((k) => !k.startsWith('roteiro:'))]) {
     s.meta.ask_counts[k] = (s.meta.ask_counts[k] ?? 0) + 1;
     s.meta.ask_turnos[k] = s.meta.turno;
   }
@@ -1343,6 +1344,7 @@ Se ela responder vários itens de uma vez, reconheça o conjunto e mude de assun
 
 ENTENDA A INTENÇÃO
 - Respondeu, mesmo curto ou torto → grave. Resposta vaga é resposta: "qualquer cliente" vira publico_alvo = "Qualquer pessoa, sem perfil específico". Correção ("não, é 50") também é resposta.
+- Nunca dispense um campo por conta própria: só quando a pessoa recusar ou disser que não se aplica.
 - Recusou, de qualquer jeito ("não", "negativo", "deixa pra lá", "não se aplica", "n") → dispensar, na hora, e nunca mais toque no assunto.
 - Não entendeu e devolveu pergunta → explique com um exemplo concreto e pergunte de novo.
 - Mudou de assunto → siga com ela; o assunto anterior volta depois.
