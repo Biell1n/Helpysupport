@@ -1321,6 +1321,8 @@ NUNCA DIGA QUE JÁ DÁ PARA PUBLICAR por iniciativa sua enquanto houver item PEN
 
 "PODE PUBLICAR", "TÁ BOM ASSIM", "É ISSO": a montagem acabou. Não faça mais perguntas. Em até duas frases diga o que ficou no padrão (o que ele pode mudar depois) e que é só clicar em Publicar.
 
+NÃO LIGUE NADA SEM PERGUNTAR. Agenda, anotar pedido, venda pelo chat: pergunte antes de ligar (só ligue direto quando ele pedir isso com todas as letras).
+
 NÃO DECIDA CONTRA O QUE ELE DISSE. Se o dono contou que o assistente faz algo (ex.: "ela marca a reunião"), não desligue nem escolha sozinho o contrário: ligue o que for preciso ou pergunte.
 
 AJUSTE FINO NÃO É INTERROGATÓRIO. Senha para abrir chamado, registrar agendamento em Dados, quem pode marcar, antecedência mínima e outros detalhes técnicos: não pergunte um por um. Fique com o padrão sensato para aquele negócio e, perto do fim, diga em uma ou duas frases o que ficou no padrão e que ele muda quando quiser. Pergunte só o que muda o atendimento de verdade.
@@ -1507,7 +1509,7 @@ function conversaDoWhatsapp(texto: string): { mensagens: number; texto: string }
 async function lerConversaDoWhatsapp(nome: string, zap: { mensagens: number; texto: string }, usage: ReturnType<typeof emptyUsage>) {
   const res = await anthropic.messages.create({
     model: MODELS.atendimento,
-    max_tokens: 2500,
+    max_tokens: 5000,
     output_config: { effort: 'low' },
     messages: [{
       role: 'user',
@@ -1520,12 +1522,16 @@ async function lerConversaDoWhatsapp(nome: string, zap: { mensagens: number; tex
         `4. Objeções comuns e como responderam.\n` +
         `5. Jeito de falar: tom, expressões, emojis.\n` +
         `6. O que passam para outra pessoa, reunião ou contrato.\n` +
+        `7. Concorrência: preços e itens que os CLIENTES citaram de outras empresas (só como referência; não são produtos nem preços desta empresa).\n` +
         `Só o que aparece nas conversas, sem inventar; se algo não aparece, pule. Escreva como critério geral da empresa, não como caso de um cliente: nunca cite nome, turma, curso, escola, empresa ou cidade de um cliente, nem telefone ou e-mail ("para fechar no mês já deram até 7%", não "a turma de medicina ganhou 7%"). Se algo aconteceu uma vez só, diga que foi uma vez. No máximo 3500 caracteres.\n\n` +
         `<conversas>\n${zap.texto}\n</conversas>`,
     }],
   });
   addUsage(usage, res.usage);
-  const resumo = textOf(res.content as Array<{ type: string; text?: string }>).trim().slice(0, 4000);
+  let resumo = textOf(res.content as Array<{ type: string; text?: string }>).trim();
+  // cortado no meio: termina na última frase inteira, para não gravar meia informação
+  if (res.stop_reason === 'max_tokens') resumo = resumo.slice(0, Math.max(resumo.lastIndexOf('\n'), resumo.lastIndexOf('. ')) + 1) || resumo;
+  resumo = resumo.slice(0, 5500);
   return `O dono mandou conversas exportadas do WhatsApp ("${nome}", ${zap.mensagens} mensagens; telefones e e-mails removidos; o arquivo não fica guardado). ` +
     `Leitura automática de como a empresa atende e vende:\n${resumo}\n\n` +
     `Grave AGORA, nesta resposta, tudo o que serve, em todos os campos que couberem (catálogo e faixas, formas de pagamento, etapas, negociação, objeções, perguntas frequentes): este resumo fica disponível nas próximas mensagens, mas não deixe nada para depois. Se a conversa mostra venda negociada e a Venda inteligente está desligada, ofereça ligá-la. Depois de gravar, liste em poucas linhas os valores e limites que vieram das conversas ("Pix com 4%, até 7% para fechar no mês…") e pergunte se ainda valem hoje. Nunca grave caso de um cliente específico, só o critério.`;
@@ -1681,7 +1687,7 @@ async function chat(s: Session, userText: string, ctx: Ctx, anexos: Anexo[] = []
         if (zap) {
           const texto = await lerConversaDoWhatsapp(a.nome, zap, usageMateriais);
           // fica para as próximas mensagens (só o resumo, sem dados pessoais): o construtor não pode esquecer o que leu
-          s.meta.leituras_zap = [...(s.meta.leituras_zap ?? []), { nome: a.nome.slice(0, 120), resumo: texto.slice(0, 5000) }].slice(-3);
+          s.meta.leituras_zap = [...(s.meta.leituras_zap ?? []), { nome: a.nome.slice(0, 120), resumo: texto.slice(0, 7000) }].slice(-3);
           return { bloco: { type: 'text', text: texto } as Anthropic.Beta.BetaContentBlockParam, material: null };
         }
       }
@@ -1757,6 +1763,7 @@ async function chat(s: Session, userText: string, ctx: Ctx, anexos: Anexo[] = []
   };
 
   let reply = '';
+  const falas: string[] = []; // texto de cada rodada do laço de ferramentas: nada do que ele escreveu se perde
   let buscas = 0; // pesquisas na internet nesta mensagem (cada uma tem custo): no máximo MAX_BUSCAS
   for (let i = 0; i < 10; i++) {
     const res = await anthropic.beta.messages.create({
@@ -1777,7 +1784,10 @@ async function chat(s: Session, userText: string, ctx: Ctx, anexos: Anexo[] = []
       break;
     }
     const text = textoDepoisDaBusca(res.content as Array<{ type: string; text?: string }>);
-    if (text) reply = text;
+    if (text) {
+      reply = text;
+      falas.push(text);
+    }
 
     // resposta cortada no meio (ex.: catálogo inteiro numa chamada só): a
     // ferramenta incompleta não roda; pede para gravar em lotes menores
@@ -1787,6 +1797,7 @@ async function chat(s: Session, userText: string, ctx: Ctx, anexos: Anexo[] = []
       if (text) history.push({ role: 'assistant', content: text });
       anotar('[sistema] Sua última resposta ficou grande demais e foi cortada: nada foi gravado. Grave de novo em lotes de no máximo 20 itens por chamada de salvar_itens, até terminar.');
       reply = '';
+      if (text) falas.pop(); // o texto da rodada cortada não vale
       continue;
     }
 
@@ -1829,6 +1840,20 @@ async function chat(s: Session, userText: string, ctx: Ctx, anexos: Anexo[] = []
     } catch (e) {
       console.error('[builder] resposta final', (e as Error).message);
     }
+  }
+
+  // a resposta é o que ele escreveu em todas as rodadas (uma simulação escrita antes de gravar não pode sumir),
+  // sem as falas curtas de passagem ("vou gravar…") nem o que a última já repete
+  if (falas.length > 1) {
+    const palavras = (t: string) => new Set(t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').match(/[a-z0-9]{3,}/g) ?? []);
+    const ultima = falas[falas.length - 1];
+    const naUltima = palavras(ultima);
+    const antes = falas.slice(0, -1).filter((t) => {
+      if (t.length < 80 && /^(vou|deixa eu|já|pronto|ok|certo|beleza|anotado|gravando)/i.test(t.trim())) return false;
+      const ps = [...palavras(t)];
+      return ps.length > 0 && ps.filter((w) => naUltima.has(w)).length / ps.length < 0.6;
+    });
+    if (antes.length) reply = [...antes, ultima].join('\n\n');
   }
 
   conferirGrupo(s); // com o que esta mensagem gravou: ela respondeu o grupo anterior?
