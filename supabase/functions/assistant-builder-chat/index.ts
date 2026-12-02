@@ -408,10 +408,23 @@ Pergunte a informação certa (ex.: quais opções existem de cada produto) para
 
   // o que o documento não pergunta: os pedidos de verdade dos clientes deste negócio. Uma vez, depois do básico
   // volta uma segunda vez mais adiante: a primeira rodada costuma cobrir só parte do pedido principal
+  // roteiro gravado: cada item pendente é assunto até ser resolvido (o construtor não esquece entre uma mensagem e outra)
+  const pendentes = (meta.roteiro ?? []).filter((r) => !r.feito && (asks[`roteiro:${r.k}`] ?? 0) < TENTATIVAS_MAX);
+  if (pendentes.length && !state.missing.critical.length) {
+    const r = escolher(pendentes.map((x) => `roteiro:${x.k}`), true);
+    const item = pendentes.find((x) => `roteiro:${x.k}` === r) ?? pendentes[0];
+    const outro = pendentes.find((x) => x !== item);
+    return {
+      key: `roteiro:${item.k}`,
+      text: `Do roteiro do atendimento ainda falta: "${item.texto}"${outro ? ` (depois: "${outro.texto}")` : ''}. Pergunte com exemplo do ramo, grave onde couber (crie campo se precisar) e marque com roteiro_ok (${item.k}). Se o dono disser que não se aplica, marque também.${insist(`roteiro:${item.k}`)}`,
+      ...(outro ? { extras: [{ key: `roteiro:${outro.k}`, text: outro.texto }] } : {}),
+    };
+  }
+
   if ((asks.simulacao ?? 0) < 2 && meta.turno >= 4 + 5 * (asks.simulacao ?? 0) && !state.missing.critical.length) {
     return {
       key: 'simulacao',
-      text: `CONFERÊNCIA DO ATENDIMENTO (antes de seguir com o resto). Imagine os 6 pedidos mais comuns que os clientes deste negócio fazem, começando pelo que o dono disse ser o principal (ex.: numa padaria que vive de encomenda, "quero encomendar um bolo para sábado"). Para cada um, confira no documento se o assistente conseguiria responder e fechar do começo ao fim (prazo, antecedência, mínimo, opções, preço, como pega ou recebe, como paga). Pergunte ao dono o que faltar, do mais importante para o menos, uma ou duas coisas por vez, com exemplo do ramo; crie campo (criar_campo) se não houver onde gravar. Vá até o fim do pedido principal antes de mudar de assunto (ex.: na encomenda de bolo: antecedência, mínimo, quantas pessoas serve, sinal, retirada ou entrega e o endereço de retirada; nos salgados: mínimo, sabores e antecedência). Não liste os 6 pedidos para ele: só pergunte o que falta.`,
+      text: `CONFERÊNCIA DO ATENDIMENTO (antes de seguir com o resto). Chame planejar_roteiro com o que falta (o sistema guarda e cobra item por item nas próximas mensagens). Imagine os 6 pedidos mais comuns que os clientes deste negócio fazem, começando pelo que o dono disse ser o principal (ex.: numa padaria que vive de encomenda, "quero encomendar um bolo para sábado"). Para cada um, confira no documento se o assistente conseguiria responder e fechar do começo ao fim (prazo, antecedência, mínimo, opções, preço, como pega ou recebe, como paga). Pergunte ao dono o que faltar, do mais importante para o menos, uma ou duas coisas por vez, com exemplo do ramo; crie campo (criar_campo) se não houver onde gravar. Vá até o fim do pedido principal antes de mudar de assunto (ex.: na encomenda de bolo: antecedência, mínimo, quantas pessoas serve, sinal, retirada ou entrega e o endereço de retirada; nos salgados: mínimo, sabores e antecedência). Não liste os 6 pedidos para ele: só pergunte o que falta.`,
     };
   }
 
@@ -601,6 +614,21 @@ const TOOLS: Anthropic.Beta.BetaTool[] = [
     description:
       'Volta o documento para como estava antes da última mudança (ou das últimas, até 5). Use quando a pessoa pedir para voltar, desfazer, ou disser que apagou ou mudou algo sem querer. Depois confira o estado e diga o que voltou.',
     input_schema: { type: 'object', properties: { passos: { type: 'integer', description: 'Quantas mudanças voltar. Padrão 1.' } } },
+  },
+  {
+    name: 'planejar_roteiro',
+    description:
+      'Grava o roteiro do atendimento: o que o assistente ainda NÃO sabe e precisa saber para resolver, do começo ao fim, os pedidos mais comuns dos clientes deste negócio (comece pelo motivo que o dono deu). Cada item é uma informação concreta que falta no documento, ex.: "Endereço completo para retirada", "Quantas pessoas serve cada kg de bolo", "Sabores do cento de salgado". Até 10 itens, do mais importante para o menos. Não ponha o que já está no documento. Pode chamar de novo para acrescentar.',
+    input_schema: {
+      type: 'object',
+      properties: { itens: { type: 'array', items: { type: 'string' }, description: 'Cada item: a informação que falta, em poucas palavras.' } },
+      required: ['itens'],
+    },
+  },
+  {
+    name: 'roteiro_ok',
+    description: 'Marca itens do roteiro como resolvidos: a informação foi gravada no documento ou o dono disse que não se aplica. Passe as chaves (k) que aparecem no estado.',
+    input_schema: { type: 'object', properties: { itens: { type: 'array', items: { type: 'string' } } }, required: ['itens'] },
   },
   {
     name: 'venda_inteligente',
@@ -941,6 +969,23 @@ async function runTool(ctx: Ctx, name: string, input: Record<string, unknown>): 
       return { ok: true };
     }
 
+    case 'planejar_roteiro': {
+      const atuais = s.meta.roteiro ?? [];
+      const novos = (Array.isArray(input.itens) ? input.itens : [])
+        .map((t) => String(t ?? '').trim().slice(0, 120))
+        .filter((t) => t && !atuais.some((a) => a.texto.toLowerCase() === t.toLowerCase()))
+        .slice(0, 10);
+      let n = atuais.length;
+      s.meta.roteiro = [...atuais, ...novos.map((texto) => ({ k: `r${++n}`, texto, feito: false }))].slice(-14);
+      return { ok: true, pendentes: s.meta.roteiro.filter((r) => !r.feito).map((r) => `${r.k}: ${r.texto}`) };
+    }
+
+    case 'roteiro_ok': {
+      const ks = new Set((Array.isArray(input.itens) ? input.itens : []).map(String));
+      for (const r of s.meta.roteiro ?? []) if (ks.has(r.k)) r.feito = true;
+      return { ok: true, pendentes: (s.meta.roteiro ?? []).filter((r) => !r.feito).map((r) => `${r.k}: ${r.texto}`) };
+    }
+
     case 'venda_inteligente': {
       const ligar = input.ligar !== false;
       if (ligar && !VENDE.includes(s.meta.business_model as Modelo)) return { erro: 'A Venda inteligente é para quem vende. Defina o negócio primeiro.' };
@@ -1270,9 +1315,9 @@ Consultor experiente, português do Brasil, informal. Varia o tamanho da respost
 
 A PESSOA PERGUNTOU OU PEDIU? FAÇA PRIMEIRO. Se a mensagem do dono traz uma pergunta ou um pedido ("como ela responderia se…", "simula um cliente pedindo desconto", "isso fica bom?"), responda ou faça isso antes de qualquer pergunta sua. Simulação: responda como o assistente responderia com o que já está no documento e, se faltar algo para responder bem, diga o que falta. Nunca troque a pergunta dele por uma sua.
 
-"FALTA ALGUMA COISA?": responda de verdade. Pense nos pedidos mais comuns dos clientes deste negócio e diga o que o assistente ainda não saberia resolver (não só o que é obrigatório na ficha), e pergunte a primeira coisa.
+"FALTA ALGUMA COISA?": responda de verdade, olhando o roteiro do atendimento no estado (o que está PENDENTE ali falta, mesmo que a ficha não marque como obrigatório). Pense nos pedidos mais comuns dos clientes deste negócio e diga o que o assistente ainda não saberia resolver (não só o que é obrigatório na ficha), e pergunte a primeira coisa.
 
-NUNCA DIGA QUE JÁ DÁ PARA PUBLICAR por iniciativa sua enquanto o assistente não souber responder o pedido principal deste negócio (o motivo que o dono deu para ter o assistente), do começo ao fim.
+NUNCA DIGA QUE JÁ DÁ PARA PUBLICAR por iniciativa sua enquanto houver item PENDENTE no roteiro do atendimento ou o assistente não souber responder o pedido principal deste negócio (o motivo que o dono deu para ter o assistente), do começo ao fim.
 
 "PODE PUBLICAR", "TÁ BOM ASSIM", "É ISSO": a montagem acabou. Não faça mais perguntas. Em até duas frases diga o que ficou no padrão (o que ele pode mudar depois) e que é só clicar em Publicar.
 
@@ -1316,6 +1361,8 @@ CAMPOS QUE SE CONFUNDEM
 - tom_de_voz = o jeito de falar, inclusive listas de comportamento ("simpático, nunca pressionar").
 - foco_atual = só o que é passageiro (promoção desta semana, feriado). O que vale sempre (horário de fornada, de entrega, de atendimento) vai em Como funciona ou num campo próprio.
 - Pergunta que ficou sem resposta (a pessoa mudou de assunto) volta depois, uma vez, com outras palavras.
+- Nunca grave "a confirmar", "ainda a definir" ou o que o dono não disse (ex.: endereço que ele não deu): deixe vazio e pergunte. Também não grave coisas que ele não falou ("salgadinho por encomenda" sem ele ter dito).
+- onde_encontrar = endereço completo (rua, número, bairro) e redes; "atendemos no balcão e pelo WhatsApp" vai em Como vocês atendem.
 - regras = proibições. Sempre acrescentar, nunca substituir. Faixa de preço, o que faz o preço mudar, desconto, brinde, cobrir concorrente, como responder objeção e etapas da venda NÃO são proibições: vão na Venda inteligente (se estiver ligada) ou nos campos de preço, promoções e itens. Em regras fica só o que ele nunca pode fazer.
 - Público: quem chama, quem decide e quem paga podem ser pessoas diferentes (comissão, pais, escola; comprador e usuário). Registre todos.
 - assuntos_cobertos = lista de temas. Não é FAQ.
@@ -1368,6 +1415,11 @@ function docState(s: Session): string {
       if (list.some((it) => it?._sem)) linhas.push('    (_sem = atributos que o dono não quis informar naquele item)');
       if (list.length > 40) linhas.push(`    … e mais ${list.length - 40}`);
     }
+  }
+  const roteiro = s.meta.roteiro ?? [];
+  if (roteiro.length) {
+    const pend = roteiro.filter((r) => !r.feito);
+    linhas.push(`\nRoteiro do atendimento (o que o assistente precisa saber para resolver os pedidos mais comuns): ${pend.length ? `PENDENTE → ${pend.map((r) => `${r.k}: ${r.texto}`).join(' · ')}` : 'tudo resolvido'}${roteiro.some((r) => r.feito) ? ` · resolvido: ${roteiro.filter((r) => r.feito).map((r) => r.texto).join(' · ')}` : ''}`);
   }
   for (const l of s.meta.leituras_zap ?? []) {
     linhas.push(`\nConversa do WhatsApp que o dono mandou ("${l.nome}"), resumo já sem dados pessoais. É fonte: confira se tudo o que serve está no documento antes de perguntar algo que já está aqui.\n${l.resumo}`);

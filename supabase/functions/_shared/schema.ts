@@ -125,6 +125,8 @@ export interface Meta {
   ramo_cobrado?: boolean;
   /** Venda inteligente ligada: o assistente aprende como a empresa vende e negocia dentro dos critérios dela */
   venda_inteligente?: boolean;
+  /** roteiro do atendimento: o que o assistente ainda precisa saber para resolver os pedidos mais comuns do ramo */
+  roteiro?: { k: string; texto: string; feito: boolean }[];
   /** resumos das conversas exportadas do WhatsApp (já sem dados pessoais), para o construtor consultar nas próximas mensagens */
   leituras_zap?: { nome: string; resumo: string }[];
   ask_counts: Record<string, number>;
