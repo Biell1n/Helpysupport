@@ -339,6 +339,12 @@ function Ativar({ onPronto }) {
     nascimento: '', tipo_empresa: 'MEI', cep: '', endereco: '', numero: '', complemento: '', bairro: '', renda: '',
   });
   const [chave, setChave] = useState('');
+  // assistentes que já pedem o link de pagamento: até a conta ligar, eles só anotam o pedido
+  const [esperando, setEsperando] = useState([]);
+  useEffect(() => {
+    supabase.from('assistants').select('name').ilike('config->fields->venda_no_chat->>value', 'sim%')
+      .then(({ data }) => setEsperando((data ?? []).map((a) => a.name)));
+  }, []);
   const [ambiente, setAmbiente] = useState('producao');
   const [indo, setIndo] = useState(false);
   const [erro, setErro] = useState('');
@@ -379,9 +385,16 @@ function Ativar({ onPronto }) {
       <div className="row" style={{ gap: 12 }}>
         <span className="canal-icone canal-pagamento"><Wallet size={22} /></span>
         <div>
-          <h2 className="card-title" style={{ margin: 0 }}>Ative a sua carteira</h2>
+          <h2 className="card-title" style={{ margin: 0 }}>{precos.carteira ? 'Ative a sua carteira' : 'Ligue a sua conta Asaas'}</h2>
           <p className="muted" style={{ margin: '2px 0 0' }}>
-            Com ela, o assistente fecha a venda no chat com Pix, cartão ou boleto e o dinheiro cai aqui. Sem mensalidade.
+            {precos.carteira
+              ? 'Com ela, o assistente fecha a venda no chat com Pix, cartão ou boleto e o dinheiro cai aqui. Sem mensalidade.'
+              : 'Com ela, o assistente manda o link de pagamento no chat (Pix, cartão ou boleto) e o dinheiro cai na sua conta Asaas. Sem mensalidade.'}
+          </p>
+          <p className="faint" style={{ margin: '6px 0 0', fontSize: 13.5 }}>
+            {esperando.length
+              ? `${esperando.join(', ')} ${esperando.length > 1 ? 'já estão configurados' : 'já está configurado'} para mandar o link. Enquanto a conta não estiver ligada, só anota o pedido para a equipe finalizar em Pedidos.`
+              : 'Sem a conta ligada, o assistente ainda pode vender anotando o pedido para a equipe finalizar em Pedidos.'}
           </p>
         </div>
       </div>
@@ -403,7 +416,7 @@ function Ativar({ onPronto }) {
         </div>
       ) : (
         <p className="faint" style={{ margin: 0, fontSize: 14 }}>
-          Ligue a conta do Asaas da sua empresa (é grátis abrir uma em asaas.com). O dinheiro das vendas cai direto nela.
+          É grátis abrir uma conta em asaas.com. Depois, cole aqui a chave de API dela.
         </p>
       )}
 

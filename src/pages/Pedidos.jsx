@@ -6,8 +6,10 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/components/Toasts';
 import { Confirmar } from '@/components/Modal';
 import Counter from '@/components/Counter';
-import { reais } from '@/lib/plans';
 import { quando } from '@/lib/format';
+
+// dinheiro de pedido sempre com centavos (R$ 35,00), como no recibo do chat
+const reais = (n) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
 const STATUS = {
   anotado: ['Anotado: falta finalizar', 'badge-human'],
@@ -35,17 +37,26 @@ export default function Pedidos() {
   const [filtro, setFiltro] = useState('todos');
   const [cancelando, setCancelando] = useState(null);
   const [devolvendo, setDevolvendo] = useState(null);
+  const [cancelandoAnotado, setCancelandoAnotado] = useState(null);
+  const [nomes, setNomes] = useState({});
 
   const carregar = useCallback(async () => {
     const { data, error } = await supabase
       .from('pedidos')
-      .select('id, numero, tipo, itens, total, status, cliente_nome, cliente_contato, link_url, forma, pago_em, criado_em, conversation_id, entrega, endereco, frete')
+      .select('id, numero, tipo, itens, total, status, cliente_nome, cliente_contato, link_url, forma, pago_em, criado_em, conversation_id, entrega, endereco, frete, assistant_id')
       .order('criado_em', { ascending: false })
       .limit(200);
     // erro não vira "nenhum pedido ainda": mostra o aviso e deixa tentar de novo
     if (error) return setPedidos('erro');
     setPedidos(data ?? []);
   }, [avisar]);
+
+  // o nome do assistente aparece no pedido quando a conta tem mais de um
+  useEffect(() => {
+    supabase.from('assistants').select('id, name').then(({ data }) => {
+      if ((data ?? []).length > 1) setNomes(Object.fromEntries(data.map((a) => [a.id, a.name])));
+    });
+  }, []);
 
   useEffect(() => {
     carregar();
@@ -137,9 +148,9 @@ export default function Pedidos() {
           <ShoppingBag size={32} />
           <h3>Nenhum pedido ainda</h3>
           <p>{tipo === 'empresa'
-            ? 'Ligue a venda no assistente (em "Fechar a venda no chat?"): com link de pagamento, que precisa da Carteira, ou só anotando o pedido para a equipe finalizar.'
+            ? 'Ligue a venda no assistente (em "Fechar a venda no chat?"): só anotando o pedido para a equipe finalizar, ou com link de pagamento, que precisa da sua conta Asaas ligada em Carteira.'
             : 'Quando o assistente fechar uma venda no chat, o pedido aparece aqui com os itens e se o cliente já pagou.'}</p>
-          {tipo === 'empresa' && <Link to="/painel/carteira" className="btn btn-senha">Ativar a Carteira</Link>}
+          {tipo === 'empresa' && <Link to="/painel/carteira" className="btn btn-senha">Ver a Carteira</Link>}
         </div>
       )}
 
@@ -177,6 +188,7 @@ export default function Pedidos() {
                     <b>#{p.numero}</b>
                     <span>{p.cliente_nome || 'Cliente'}{p.cliente_contato ? <span className="faint"> · {p.cliente_contato}</span> : null}</span>
                     {p.tipo === 'agendamento' && <span className="badge badge-plain">Horário</span>}
+                    {nomes[p.assistant_id] && <span className="faint">por {nomes[p.assistant_id]}</span>}
                     <span className="faint">{quando(p.criado_em)}</span>
                     <span className={`badge ${classe}`} style={{ marginLeft: 'auto' }}>{rotulo}</span>
                   </div>
@@ -191,7 +203,7 @@ export default function Pedidos() {
                   {(p.entrega || p.frete != null) && (
                     <p className="faint pedido-entrega">
                       {p.entrega === 'retirada' ? 'Retirada no local' : `Entrega${p.endereco ? `: ${p.endereco}` : ''}`}
-                      {p.frete != null && ` · frete ${reais(Number(p.frete))}`}
+                      {p.frete != null && ` · frete ${Number(p.frete) ? reais(Number(p.frete)) : 'grátis'}`}
                       {p.entrega === 'entrega' && p.frete == null && ' · frete a combinar'}
                     </p>
                   )}
@@ -211,7 +223,7 @@ export default function Pedidos() {
                       {p.status === 'anotado' && (
                         <>
                           <button type="button" className="btn btn-primary btn-sm" onClick={() => mudarStatus(p, 'finalizado')}>Finalizar</button>
-                          <button type="button" className="btn btn-quiet btn-sm" onClick={() => mudarStatus(p, 'cancelado')}>Cancelar</button>
+                          <button type="button" className="btn btn-quiet btn-sm" onClick={() => setCancelandoAnotado(p)}>Cancelar</button>
                         </>
                       )}
                       {p.status === 'cancelado' && !p.link_url && p.tipo !== 'agendamento' && (
@@ -241,6 +253,20 @@ export default function Pedidos() {
         perigo
         onFechar={() => setCancelando(null)}
         onConfirmar={cancelar}
+      />
+      <Confirmar
+        aberto={!!cancelandoAnotado}
+        titulo={`Cancelar o pedido #${cancelandoAnotado?.numero ?? ''}?`}
+        texto={`O cliente vê na conversa que o pedido foi cancelado${cancelandoAnotado?.status === 'finalizado' ? ' e as peças voltam para o estoque' : ''}. Dá para reabrir depois, se ainda houver estoque.`}
+        acao="Cancelar pedido"
+        voltar="Voltar"
+        perigo
+        onFechar={() => setCancelandoAnotado(null)}
+        onConfirmar={() => {
+          const p = cancelandoAnotado;
+          setCancelandoAnotado(null);
+          mudarStatus(p, 'cancelado');
+        }}
       />
       <Confirmar
         aberto={!!devolvendo}

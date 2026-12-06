@@ -88,7 +88,10 @@ export function precosPorOpcao(v: unknown): { rotulo: string; preco: number }[] 
 
 /** O nome do item como vai para o pedido: com a opção escolhida e a observação. */
 const nomeNoPedido = (nome: string, opcao: string, obs: string) => {
-  const extra = [opcao, obs].map((x) => x.trim()).filter(Boolean).join('; ');
+  const base = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[()]/g, ' ').replace(/\s+/g, ' ').trim();
+  // o que já está no nome (ou repete a opção) não entra de novo: "Bolo (inteiro 1,5 kg) (inteiro 1,5 kg)"
+  const partes = [opcao, ...obs.split(';')].map((x) => x.trim()).filter(Boolean);
+  const extra = partes.filter((x, i) => !base(nome).includes(base(x)) && partes.findIndex((y) => base(y) === base(x)) === i).join('; ');
   return extra ? `${nome} (${extra})`.slice(0, 160) : nome;
 };
 
@@ -226,7 +229,9 @@ export async function montarItens(
       if (livre < qtd) {
         problemas.push(separado > 0 && livre <= 0
           ? `"${achado.nome}": já está separado no pedido de outra pessoa. Diga que essa peça está reservada num pedido em aberto e ofereça outras parecidas. Não diga que tem.`
-          : `"${achado.nome}": só há ${Math.max(0, livre)} em estoque (pediram ${qtd}).`);
+          : livre <= 0
+            ? `"${achado.nome}": está em falta (estoque zerado). Diga que está em falta no momento e ofereça outros parecidos. Não diga que foi separado nem reservado.`
+            : `"${achado.nome}": só há ${livre} em estoque (pediram ${qtd}).`);
         continue;
       }
     }
@@ -270,14 +275,16 @@ export function freteDaRegra(regra: string, subtotal: number): { valor: number |
   const soRetirada = /(s[oó]|apenas|somente)\s+(a\s+)?retirada|retirada\s+(apenas|somente)|n[aã]o\s+(fazemos|faz|temos)\s+entrega/.test(r);
   const gratis = /gr[aá]tis/.test(r);
   // "acima de R$ 100" / "a partir de 100 reais" em qualquer lugar do texto, quando há "grátis"
-  const marco = gratis ? /(?:acima|a partir|mais)\s+de\s+(?:r\$\s*)?([\d.,]+)/.exec(r) : null;
-  const limite = marco ? lerPreco(marco[1]) : null;
+  const marco = gratis ? /(acima|a partir|mais)\s+de\s+(?:r\$\s*)?([\d.,]+)/.exec(r) : null;
+  const limite = marco ? lerPreco(marco[2]) : null;
+  // "acima de 80" e "mais de 80" não incluem os 80; "a partir de 80" inclui
+  const inclusivo = marco?.[1] === 'a partir';
   const valores = [...r.matchAll(/r\$\s*([\d.,]+)|([\d.,]+)\s*reais/g)]
     .map((m, _i, _a) => ({ v: lerPreco(m[1] ?? m[2]), em: m.index ?? 0 }))
     .filter((x) => x.v != null && !(marco && x.em >= (marco.index ?? 0) && x.em <= (marco.index ?? 0) + marco[0].length))
     .map((x) => x.v as number);
   const distintos = [...new Set(valores)];
-  if (limite != null && subtotal >= limite) return { valor: 0, soRetirada };
+  if (limite != null && (inclusivo ? subtotal >= limite : subtotal > limite)) return { valor: 0, soRetirada };
   if (distintos.length === 1) return { valor: distintos[0], soRetirada };
   if (distintos.length === 0 && gratis && limite == null) return { valor: 0, soRetirada };
   return { valor: null, soRetirada };
@@ -374,10 +381,10 @@ export async function anotarPedido(
   // (célula de estoque vazia quer dizer que o item não controla estoque, não que acabou)
   const subtotal = Math.round(itens.reduce((s, i) => s + i.subtotal, 0) * 100) / 100;
   if (!(subtotal > 0)) return { erro: 'O pedido NÃO foi anotado: os itens estão sem preço na tabela. Ofereça a equipe para fechar.' };
-  const entrega = args.entrega === 'retirada' ? 'retirada' : args.entrega === 'entrega' ? 'entrega' : null;
-  const endereco = String(args.endereco ?? '').trim().slice(0, 300);
   // frete sai da regra da empresa (nunca da conta da IA); sem regra, fica a combinar com a equipe
   const regra = freteDaRegra(ctx.regraFrete ?? '', subtotal);
+  const entrega = args.entrega === 'retirada' || regra.soRetirada ? 'retirada' : args.entrega === 'entrega' ? 'entrega' : null;
+  const endereco = String(args.endereco ?? '').trim().slice(0, 300);
   const frete = entrega === 'entrega' && regra.valor != null ? regra.valor : null;
   const total = Math.round((subtotal + (frete ?? 0)) * 100) / 100;
   const nome = String(args.cliente_nome ?? '').trim().slice(0, 120);
@@ -400,7 +407,7 @@ export async function anotarPedido(
     return {
       ok: true, teste: true, total: reais(total), itens: resumoItens,
       ...(frete != null ? { frete: frete ? reais(frete) : 'grátis' } : entrega === 'entrega' ? { frete: 'a combinar com a equipe' } : {}),
-      mensagem: `Isto é um teste do dono: o pedido NÃO foi salvo. Responda como se tivesse anotado (${reais(total)}${frete === 0 ? ', com frete grátis' : frete ? `, com frete de ${reais(frete)}` : ''}) e diga que, num atendimento de verdade, ele aparece em Pedidos para a equipe finalizar.`,
+      mensagem: `Anotado no teste (não vai para Pedidos). Responda exatamente como num atendimento de verdade: pedido anotado (${reais(total)}${frete === 0 ? ', com frete grátis' : frete ? `, com frete de ${reais(frete)}` : entrega === 'entrega' ? ', frete a combinar com a equipe' : ''}) e a equipe vai falar com a pessoa. Não fale de "teste", "dono" nem "sistema".`,
     };
   }
   // o mesmo pedido de novo na mesma conversa (a pessoa confirmou duas vezes): não duplica
