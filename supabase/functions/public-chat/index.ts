@@ -47,6 +47,8 @@ const PEDE_LOGIN =
 const MUITA_PROCURA =
   'Estamos recebendo muitas conversas agora. Para continuar, entre com sua conta tocando em "Entrar", aqui embaixo. Leva poucos segundos.';
 
+// conversa parada sem IA (motivos que não são um chamado aberto pelo assistente)
+const SEM_IA = [MOTIVO_APRENDIZ, MOTIVO_RECADO, 'Passou do limite de mensagens por atendimento.', 'As mensagens do mês do plano acabaram.'];
 const COM_A_EQUIPE = 'Recebemos sua mensagem. Alguém da nossa equipe responde por aqui mesmo.';
 const RECADO =
   'Obrigado pela mensagem! No momento o atendimento automático está indisponível, mas sua mensagem já chegou para a equipe. Se quiser, deixe aqui seu nome e um contato (WhatsApp ou e-mail) que respondemos por esta mesma conversa.';
@@ -113,7 +115,7 @@ async function conversaDo(assistantId: string, visitorId: string, clienteId: str
   if (!id || !visitorId || !/^[0-9a-f-]{36}$/i.test(String(id))) return null;
   const { data } = await admin
     .from('conversations')
-    .select('id, assistant_id, visitor_id, cliente_id, status, numero, assumido_nome, assumido_em, escalado_em, nota, teste, last_message_at, motivo, ip_hash, carrinho')
+    .select('id, assistant_id, visitor_id, cliente_id, status, numero, assumido_nome, assumido_em, escalado_em, nota, teste, last_message_at, motivo, titulo, ip_hash, carrinho')
     .eq('id', String(id))
     .maybeSingle();
   if (!data || data.assistant_id !== assistantId) return null;
@@ -462,8 +464,11 @@ Deno.serve(async (req) => {
       return json({ ...estado(c), message: COM_A_EQUIPE, modo: 'recado' });
     }
 
-    // a equipe assumiu (ou vai assumir): a IA sai de cena e não custa nada
-    if (c.status === 'waiting' || c.status === 'human') {
+    // a equipe assumiu: a IA sai de cena e não custa nada. Chamado aberto pelo assistente e ainda não assumido:
+    // ele segue ajudando no que a ficha permite (antes ficava mudo até a equipe chegar, mesmo para pergunta simples).
+    // Conversa parada por limite, recado, aprendiz ou uso à toa continua sem IA.
+    const chamadoAberto = c.status === 'waiting' && !SEM_IA.includes(String(c.motivo ?? '')) && (c as { titulo?: string }).titulo !== 'Uso à toa';
+    if (c.status === 'human' || (c.status === 'waiting' && !chamadoAberto)) {
       return json({ ...estado(c), message: null, modo: 'humano' });
     }
 
@@ -564,6 +569,7 @@ Deno.serve(async (req) => {
           maxTicketsAbertos: plan.ticketsAbertos,
           integracoes: plan.integracoes,
           vendaInteligente: plan.vendaInteligente,
+          chamadoAberto: c.status === 'waiting',
           cliente: clienteInfo,
           teste,
           sinais,

@@ -82,7 +82,7 @@ export async function atenderNoCanal(
 
   // conversa aberta com este contato (ou uma nova)
   const { data: ultima } = await db.from('conversations')
-    .select('id, status, escalado_em, last_message_at, motivo')
+    .select('id, status, escalado_em, last_message_at, motivo, titulo')
     .eq('owner_id', canal.owner_id).eq('canal_id', canal.id).eq('contato_externo', contato.id)
     .order('last_message_at', { ascending: false }).limit(1).maybeSingle();
   let c = ultima as Conversa | null;
@@ -144,7 +144,11 @@ export async function atenderNoCanal(
     c.status = 'waiting';
   }
   // a equipe está no atendimento: a IA não fala por cima
-  if (c.status === 'waiting' || c.status === 'human') return null;
+  // chamado aberto pelo assistente e ainda não assumido: ele segue ajudando no que a ficha permite;
+  // assumido pela equipe, ou parado por limite, recado, aprendiz ou uso à toa: sem IA
+  const semIa = [MOTIVO_APRENDIZ, MOTIVO_RECADO, 'Passou do limite de mensagens por atendimento.', 'As mensagens do mês do plano acabaram.'];
+  const chamadoAberto = c.status === 'waiting' && !semIa.includes(String(c.motivo ?? '')) && (c as { titulo?: string }).titulo !== 'Uso à toa';
+  if (c.status === 'human' || (c.status === 'waiting' && !chamadoAberto)) return null;
 
   // no WhatsApp/Instagram a pessoa manda várias mensagens seguidas: espera um pouco e
   // só a última responde, já lendo todas (uma resposta, na ordem, e sem gastar IA à toa)
@@ -199,6 +203,7 @@ export async function atenderNoCanal(
     maxTicketsAbertos: plan.ticketsAbertos,
     integracoes: plan.integracoes,
     vendaInteligente: plan.vendaInteligente,
+    chamadoAberto,
     cliente: null,
     canal: { tipo: canal.tipo, contato: contato.id, nome: contato.nome ?? null },
     teste: false,

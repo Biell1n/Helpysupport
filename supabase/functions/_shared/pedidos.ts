@@ -21,9 +21,9 @@ import { horarioPago, RESERVA_MIN } from './agenda.ts';
 import { type PlanId, TAXA_VENDAS } from './plans.ts';
 
 /** Dias que o link de pagamento de um pedido vale. */
-const LINK_DIAS = 3;
+export const LINK_DIAS = 3;
 /** Pedido anotado que a equipe não finalizou nem cancelou deixa de segurar o item depois disto. */
-const RESERVA_ANOTADO_DIAS = 7;
+export const RESERVA_ANOTADO_DIAS = 7;
 
 const reais = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
@@ -225,7 +225,7 @@ export async function montarItens(
       const livre = achado.estoque - separado - (achado.linha_id ? jaNoPedido.get(achado.linha_id) ?? 0 : 0);
       if (livre < qtd) {
         problemas.push(separado > 0 && livre <= 0
-          ? `"${achado.nome}": já está separado no pedido de outra pessoa. Diga que esse item acabou de ser separado e ofereça outros parecidos. Não diga que tem.`
+          ? `"${achado.nome}": já está separado no pedido de outra pessoa. Diga que essa peça está reservada num pedido em aberto e ofereça outras parecidas. Não diga que tem.`
           : `"${achado.nome}": só há ${Math.max(0, livre)} em estoque (pediram ${qtd}).`);
         continue;
       }

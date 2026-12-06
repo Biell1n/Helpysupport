@@ -13,7 +13,7 @@ import { bloquearConversa, TIMEOUT_MAX, TIMEOUT_MIN, textoDoBloqueio } from './b
 import Anthropic from 'npm:@anthropic-ai/sdk@^0.131.0';
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { buscar, categorias } from './busca.ts';
-import { anotarPedido, cancelarPedido, cobrarHorario, fecharPedido, type ItemPedido, MINIMO_COBRANCA, montarItens, valorDaReserva, vendeOnline } from './pedidos.ts';
+import { anotarPedido, cancelarPedido, cobrarHorario, fecharPedido, type ItemPedido, MINIMO_COBRANCA, montarItens, valorDaReserva, vendeOnline, LINK_DIAS, RESERVA_ANOTADO_DIAS } from './pedidos.ts';
 import { addUsage, anthropic, emptyUsage, MODELS, textOf, type UsageTotals } from './ai.ts';
 import {
   type AgendaConfig, agendamentosDaConversa, alterarAgendamento, carregarAgenda, descreverAgendamento, hojeNoFuso, horariosLivres, marcar,
@@ -398,6 +398,11 @@ ${model === 'educacional' ? '' : '- Interesse real: peça nome e um contato e ch
 - Faltou um dado DESTE negócio (não conhecimento geral): chame registrar_lacuna e diga que vai confirmar com a equipe e que a resposta chega aqui na conversa. Siga ajudando com o resto. Não peça nome e contato por isso (a resposta chega aqui mesmo). Sempre que disser que vai confirmar algo com a equipe, chame registrar_lacuna na mesma resposta: sem isso ninguém da equipe fica sabendo. Tente resolver você primeiro; não ofereça chamado só por falta de informação${chamados.ativos ? '. Chamado é o último recurso: quando a pessoa pedir para falar com alguém, tiver pressa, voltar dizendo que a resposta não chegou, ou quando o caso precisa mesmo de uma pessoa (reclamação, troca, problema que você não resolve)' : ''}.
 - Não pergunte nem peça para confirmar de novo o que a pessoa já informou nesta conversa (nome, data, endereço, tamanho, preferência, orçamento): use o dado e siga. Só confirme o que ficou ambíguo de verdade (ex.: "sexta", "mês passado"). Use na resposta tudo o que ela já contou.
 - Não termine respostas seguidas com a mesma pergunta. Argumento, vantagem ou informação já dita nesta conversa não se repete: diga uma vez e avance.
+- Oferta de fechamento (anotar contato, levar à equipe, marcar, fechar): no máximo uma vez a cada três respostas, e nunca de novo depois de a pessoa ignorar ou recusar. Na maioria das respostas, termine com a informação ou com uma pergunta que faz o caso andar.
+- O que a ficha diz que não existe ou não informa (ex.: "não há medidas", "sem foto"): responda na hora que essa informação não existe e diga o que existe no lugar. Não registre como dúvida para a equipe nem prometa confirmar. Também não registre dúvida sobre item que está indisponível.
+- Horário, duração, resultado e como é feito cada serviço DESTE negócio: só o que a ficha diz, com as palavras e os horários exatos dela (não complete hora de abertura nem duração que não estão lá). Serviço de nome ambíguo sem descrição na ficha: explique o que costuma ser no tipo de negócio dela, sem prometer duração nem resultado, ou pergunte o que a pessoa procura.
+- Não "corrija" o que você disse antes, a menos que uma ferramenta desta resposta mostre que estava errado. Sem isso, o que você disse vale.
+- Quando a pessoa pedir uma combinação de itens ou serviços, confira se um combo ou pacote da ficha sai mais barato e ofereça, com a conta feita em calcular. Conte direito quantas pessoas ou itens são.
 - Número que você vai dizer (total, parcela, desconto, quantas parcelas cabem até uma data): faça com calcular antes, na mesma resposta. Se não cabe no orçamento da pessoa, diga com clareza quanto falta e ofereça o caminho mais próximo; nunca arredonde para fazer caber.
 - A alternativa que você sugere tem que resolver o problema que a pessoa disse (para quem não pode pagar mais por mês, não sugira pagar tudo de uma vez).
 - Manual do especialista: use as ideias com as suas palavras; nunca repita frases dos exemplos dele. Não comece duas respostas seguidas com a mesma palavra.
@@ -788,6 +793,8 @@ export interface Rodada {
   maxTicketsAbertos: number | null;
   /** o plano permite consultar API e banco SQL da empresa */
   integracoes?: boolean;
+  /** a conversa tem um chamado aberto que a equipe ainda não assumiu: o assistente ajuda no que dá até ela chegar */
+  chamadoAberto?: boolean;
   /** o plano inclui a Venda inteligente (Profissional em diante) */
   vendaInteligente?: boolean;
   /** visitante logado (só quem entrou com a conta abre chamado) */
@@ -1198,9 +1205,14 @@ async function executar(r: Rodada, nome: string, args: Record<string, unknown>, 
       const hora = String(args.hora ?? '').padStart(5, '0');
       const v = await horariosLivres(db, agenda, String(args.data ?? ''), Number(args.duracao_min) || undefined, undefined, hora);
       if (v.erro || !(v.livres?.includes(hora) || v.cabe)) return { erro: v.erro ?? `Esse horário não serve porque ${v.motivo ?? 'não está livre'}.`, livres: v.livres ?? [] };
+      // anota na conversa de teste, para o assistente lembrar do horário nas próximas mensagens (e o dono testar remarcar)
+      await db.from('conversation_messages').insert({
+        conversation_id: conversationId, role: 'system', author_name: 'agenda_teste',
+        content: `teste: ${String(args.data)} às ${hora}${args.servico ? ` · ${String(args.servico).slice(0, 80)}` : ''}${args.nome ? ` · ${String(args.nome).slice(0, 60)}` : ''}`,
+      });
       return {
         ok: true, teste: true,
-        mensagem: `Isto é um teste do dono: o horário NÃO foi gravado na agenda. Responda como se tivesse marcado (${String(args.data)} às ${hora}) e diga que, num atendimento de verdade, ele aparece na Agenda.`,
+        mensagem: `Marcado no teste (${String(args.data)} às ${hora}); no teste não vai para a Agenda de verdade. Responda normalmente que está marcado. Não fale de "teste" nem de "sistema" para a pessoa.`,
       };
     }
     const marcado = await marcar(db, agenda, {
@@ -1226,6 +1238,15 @@ async function executar(r: Rodada, nome: string, args: Record<string, unknown>, 
       id: String(marcado.id), quando: String(marcado.quando), servico, valorServico, cobrar: cobrar!, sinal: sinal !== null,
       cliente_nome: String(args.nome ?? ''),
     });
+  }
+  if (agenda && nome === 'alterar_agendamento' && r.teste) {
+    const novo = args.cancelar === true ? 'cancelado' : `${args.data ? String(args.data) : 'mesmo dia'} às ${args.hora ? String(args.hora) : 'mesma hora'}`;
+    if (args.hora && args.data && args.cancelar !== true) {
+      const v = await horariosLivres(db, agenda, String(args.data), Number(args.duracao_min) || undefined, undefined, String(args.hora).padStart(5, '0'));
+      if (v.erro || !(v.livres?.includes(String(args.hora).padStart(5, '0')) || v.cabe)) return { erro: v.erro ?? `Esse horário não serve porque ${v.motivo ?? 'não está livre'}.`, livres: v.livres ?? [] };
+    }
+    await db.from('conversation_messages').insert({ conversation_id: conversationId, role: 'system', author_name: 'agenda_teste', content: `teste: alterado para ${novo}` });
+    return { ok: true, teste: true, mensagem: `Alterado no teste (${novo}). Responda normalmente, sem falar de "teste".` };
   }
   if (agenda && nome === 'alterar_agendamento') {
     const res = await alterarAgendamento(db, agenda, conversationId, {
@@ -1315,6 +1336,11 @@ export async function responder(r: Rodada, historico: Array<{ role: string; cont
   const agora = new Intl.DateTimeFormat('pt-BR', { timeZone: fuso, dateStyle: 'full', timeStyle: 'short' }).format(new Date());
   // o que esta conversa já marcou: as ferramentas de rodadas anteriores não ficam no histórico
   const marcados = agenda ? await agendamentosDaConversa(r.db, r.conversationId) : [];
+  // conversa de teste do dono: os horários "marcados" no teste ficam anotados na conversa
+  const marcadosTeste = agenda && r.teste
+    ? ((await r.db.from('conversation_messages').select('content').eq('conversation_id', r.conversationId).eq('role', 'system')
+      .eq('author_name', 'agenda_teste').order('created_at')).data ?? []).map((m) => String(m.content).replace(/^teste: /, ''))
+    : [];
   // o carrinho que o cliente vê (e pode ter mudado na tela)
   const carrinho = loja
     ? (((await r.db.from('conversations').select('carrinho').eq('id', r.conversationId).maybeSingle()).data?.carrinho ?? []) as { produto: string; quantidade: number; subtotal: number }[])
@@ -1325,9 +1351,11 @@ export async function responder(r: Rodada, historico: Array<{ role: string; cont
       .in('status', ['anotado', 'aguardando', 'pago', 'finalizado']).order('criado_em').limit(10)).data ?? []) as { numero: number; status: string; total: number; itens: { produto: string; quantidade: number }[] }[])
     : [];
   // peças já separadas em pedidos abertos de outras pessoas: a tabela ainda mostra, mas não estão livres
+  // (a mesma validade de reservadoEmPedidos: pedido parado não segura a peça para sempre)
   const separados = loja && r.conversationId
-    ? (((await r.db.from('pedidos').select('itens, conversation_id').eq('owner_id', a.owner_id)
-      .in('status', ['anotado', 'aguardando']).neq('conversation_id', r.conversationId).limit(60)).data ?? []) as { itens: { produto: string; quantidade: number }[] }[])
+    ? (((await r.db.from('pedidos').select('itens, conversation_id, status, criado_em').eq('owner_id', a.owner_id)
+      .in('status', ['anotado', 'aguardando']).neq('conversation_id', r.conversationId).limit(60)).data ?? []) as { itens: { produto: string; quantidade: number }[]; status: string; criado_em: string }[])
+      .filter((p) => (Date.now() - new Date(p.criado_em).getTime()) / 864e5 <= (p.status === 'aguardando' ? LINK_DIAS : RESERVA_ANOTADO_DIAS))
       .flatMap((p) => p.itens ?? []).slice(0, 40)
     : [];
   // respostas que a equipe deu em Avisos: confirmadas, valem mais que tabela e ficha
@@ -1359,7 +1387,7 @@ export async function responder(r: Rodada, historico: Array<{ role: string; cont
     ...(separados.length
       ? [{
         type: 'text' as const,
-        text: `JÁ SEPARADO EM PEDIDOS DE OUTRAS PESSOAS (desconte do estoque da tabela; se não sobrar, não ofereça e diga que acabou de ser separado): ${separados.map((i) => `${i.quantidade}x ${i.produto}`).join('; ')}.`,
+        text: `JÁ SEPARADO EM PEDIDOS DE OUTRAS PESSOAS (desconte do estoque da tabela; se não sobrar, não ofereça e diga que está reservado em outro pedido): ${separados.map((i) => `${i.quantidade}x ${i.produto}`).join('; ')}.`,
       }]
       : []),
     ...(pedidosDaConversa.length
@@ -1402,8 +1430,12 @@ export async function responder(r: Rodada, historico: Array<{ role: string; cont
             : '\nPRIMEIRA RESPOSTA: a saudação com o seu nome já apareceu na tela. Comece direto pela resposta, sem "Oi" e sem dizer quem você é.'
           : ''
       }${
+        r.chamadoAberto
+          ? '\nCHAMADO ABERTO: a equipe já foi chamada e vai responder aqui. Enquanto isso, responda o que a ficha permite, com naturalidade; não abra outro chamado, não prometa prazo da equipe e não repita que ela foi chamada a cada mensagem.'
+          : ''
+      }${
         agenda
-          ? `\nJÁ MARCADO NESTA CONVERSA: ${marcados.length ? `\n${marcados.map((m) => `- ${descreverAgendamento(m, fuso)}`).join('\n')}` : 'nada ainda.'}`
+          ? `\nJÁ MARCADO NESTA CONVERSA: ${marcados.length ? `\n${marcados.map((m) => `- ${descreverAgendamento(m, fuso)}`).join('\n')}` : marcadosTeste.length ? `\n${marcadosTeste.map((m) => `- ${m} (use alterar_agendamento com id "teste" para mudar)`).join('\n')}` : 'nada ainda.'}`
           : ''
       }`;
   const modeloNegocio = a.business_model || a.schema?.business_model || 'produto';
