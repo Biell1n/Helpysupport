@@ -563,6 +563,7 @@ Deno.serve(async (req) => {
           conversationId: c.id,
           maxTicketsAbertos: plan.ticketsAbertos,
           integracoes: plan.integracoes,
+          vendaInteligente: plan.vendaInteligente,
           cliente: clienteInfo,
           teste,
           sinais,

@@ -4,24 +4,24 @@
 export const PLANS = {
   trial: {
     id: 'trial', nome: 'Teste grátis', preco: 0, precoMensal: 0, assistentes: 1, builderIA: true, builderMsgs: 30, atendimentos: 25, mensagens: 300,
-    ticketsAbertos: 10, chamados: true, chamadosAvancados: true, integracoes: true, canaisMeta: 1, tabelas: 3, msgsPorAtendimento: 30, funcionarios: 2,
+    ticketsAbertos: 10, chamados: true, chamadosAvancados: true, integracoes: true, vendaInteligente: true, canaisMeta: 1, tabelas: 3, msgsPorAtendimento: 30, funcionarios: 2,
   },
   essencial: {
     id: 'essencial', nome: 'Essencial', preco: 79, precoMensal: 97, assistentes: 1, builderIA: true, builderMsgs: 20, atendimentos: 200, mensagens: 1200,
-    ticketsAbertos: 20, chamados: true, chamadosAvancados: true, integracoes: false, canaisMeta: 1, tabelas: 3, msgsPorAtendimento: 30, funcionarios: 1,
+    ticketsAbertos: 20, chamados: true, chamadosAvancados: true, integracoes: false, vendaInteligente: false, canaisMeta: 1, tabelas: 3, msgsPorAtendimento: 30, funcionarios: 1,
   },
   profissional: {
     id: 'profissional', nome: 'Profissional', preco: 197, precoMensal: 247, assistentes: 3, builderIA: true, builderMsgs: 60, atendimentos: 500, mensagens: 3000,
-    ticketsAbertos: 100, chamados: true, chamadosAvancados: true, integracoes: true, canaisMeta: 2, tabelas: 10, msgsPorAtendimento: 40, funcionarios: 5, destaque: true,
+    ticketsAbertos: 100, chamados: true, chamadosAvancados: true, integracoes: true, vendaInteligente: true, canaisMeta: 2, tabelas: 10, msgsPorAtendimento: 40, funcionarios: 5, destaque: true,
   },
   business: {
     id: 'business', nome: 'Business', preco: 497, precoMensal: 597, assistentes: 10, builderIA: true, builderMsgs: 120, atendimentos: 1400, mensagens: 8000,
-    ticketsAbertos: null, chamados: true, chamadosAvancados: true, integracoes: true, canaisMeta: 20, tabelas: 50, msgsPorAtendimento: 40, funcionarios: 20,
+    ticketsAbertos: null, chamados: true, chamadosAvancados: true, integracoes: true, vendaInteligente: true, canaisMeta: 20, tabelas: 50, msgsPorAtendimento: 40, funcionarios: 20,
   },
   // contas da própria equipe do Helpy (teste e demonstração): tudo liberado, sem cobrança. Não aparece para venda.
   interno: {
     id: 'interno', nome: 'Interno', preco: 0, precoMensal: 0, assistentes: 100, builderIA: true, builderMsgs: 5000, atendimentos: 100000, mensagens: 1000000,
-    ticketsAbertos: null, chamados: true, chamadosAvancados: true, integracoes: true, canaisMeta: 100, tabelas: 500, msgsPorAtendimento: 40, funcionarios: 100,
+    ticketsAbertos: null, chamados: true, chamadosAvancados: true, integracoes: true, vendaInteligente: true, canaisMeta: 100, tabelas: 500, msgsPorAtendimento: 40, funcionarios: 100,
   },
 };
 
@@ -37,6 +37,7 @@ export function recursosDoPlano(p) {
     `Criador com IA: ${n(p.builderMsgs)} mensagens por mês`,
     p.ticketsAbertos ? `${p.ticketsAbertos} chamados abertos ao mesmo tempo` : 'Chamados sem limite',
     `${p.tabelas} tabelas, agenda e relatórios`,
+    p.vendaInteligente ? 'Venda inteligente: negocia como a sua equipe' : null,
     p.integracoes ? 'Conecta com API e banco SQL' : null,
     `${p.funcionarios} ${p.funcionarios > 1 ? 'funcionários' : 'funcionário'} na equipe`,
     'Link, QR code, site e Discord',

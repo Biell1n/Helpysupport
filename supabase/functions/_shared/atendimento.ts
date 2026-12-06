@@ -783,6 +783,8 @@ export interface Rodada {
   maxTicketsAbertos: number | null;
   /** o plano permite consultar API e banco SQL da empresa */
   integracoes?: boolean;
+  /** o plano inclui a Venda inteligente (Profissional em diante) */
+  vendaInteligente?: boolean;
   /** visitante logado (só quem entrou com a conta abre chamado) */
   cliente: { id: string; email: string | null; nome: string | null } | null;
   /** chegou por um canal (WhatsApp, Instagram, Discord): a pessoa já está identificada pelo contato */
@@ -1276,6 +1278,10 @@ const MAX_APRENDIZADOS = 60;
 
 export async function responder(r: Rodada, historico: Array<{ role: string; content: string }>) {
   const a = { ...r.assistant, config: normalizeConfig(r.assistant.config) };
+  // plano sem Venda inteligente (ex.: desceu para o Essencial): a seção fica guardada, mas não vale no atendimento
+  if (r.vendaInteligente === false && a.schema?.sections?.some((x) => x.key === 'venda')) {
+    a.schema = { ...a.schema, sections: a.schema.sections.filter((x) => x.key !== 'venda') };
+  }
   const rr = { ...r, assistant: a };
   // assistente sem o manual do especialista (publicado antes dele existir): escreve em segundo plano
   garantirDossie(a as Parameters<typeof garantirDossie>[0]);
