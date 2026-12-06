@@ -28,6 +28,7 @@ import {
   ESPERA_META,
   statusDoErro,
   NOMES,
+  pedir,
   segredoDo,
   type TipoCanal,
   vestirBotDiscord,
@@ -86,20 +87,28 @@ const enderecoDiscord = (canalId: string) => `${Deno.env.get('SUPABASE_URL')}/fu
 
 const texto = (v: unknown, max = 600) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 
-/** Liga os avisos de mensagem nova da conta (quando o serviço pede isso por conta). */
-async function assinarAvisos(tipo: TipoCanal, token: string, wabaId: string) {
+/**
+ * Liga os avisos de mensagem nova da conta (quando o serviço pede isso por conta).
+ * Devolve o motivo quando a Meta recusa: sem isso as mensagens não chegam no Helpy.
+ */
+async function assinarAvisos(tipo: TipoCanal, token: string, wabaId: string): Promise<string | null> {
   try {
     if (tipo === 'instagram') {
-      await fetch('https://graph.instagram.com/v21.0/me/subscribed_apps?subscribed_fields=messages', {
-        method: 'POST', headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(10000),
-      });
+      await pedir('https://graph.instagram.com/v21.0/me/subscribed_apps?subscribed_fields=messages', {
+        method: 'POST', headers: { Authorization: `Bearer ${token}` },
+      }, 'O Instagram');
     } else if (tipo === 'whatsapp' && wabaId) {
-      await fetch(`https://graph.facebook.com/v21.0/${encodeURIComponent(wabaId)}/subscribed_apps`, {
-        method: 'POST', headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(10000),
-      });
+      await pedir(`https://graph.facebook.com/v21.0/${encodeURIComponent(wabaId)}/subscribed_apps`, {
+        method: 'POST', headers: { Authorization: `Bearer ${token}` },
+      }, 'O WhatsApp');
     }
-  } catch {
-    /* dá para ligar pelo painel da Meta também; não impede a conexão */
+    return null;
+  } catch (e) {
+    // dá para ligar pelo painel da Meta também: só avisa, não impede a conexão
+    console.warn('[canais] assinar avisos', tipo, (e as Error)?.message);
+    return tipo === 'instagram'
+      ? `Os avisos de mensagem do Instagram ainda não estão ligados, então as mensagens não chegam no Helpy. Faça a etapa "Ligue os avisos no app" do passo a passo, confira "Permitir acesso às mensagens" no app do Instagram e clique em Testar conexão. (${(e as Error).message.replace(/\.$/, '')})`.slice(0, 500)
+      : null;
   }
 }
 
@@ -254,7 +263,12 @@ Deno.serve(async (req) => {
         status: 'ativo',
         nome: dados.nome.slice(0, 120),
         externo_id: dados.externo_id,
-        config: { ...(dados.config ?? {}), ...(existente?.config?.registro_apos ? { registro_apos: existente.config.registro_apos } : {}) },
+        config: {
+          ...(dados.config ?? {}),
+          ...(existente?.config?.registro_apos ? { registro_apos: existente.config.registro_apos } : {}),
+          // Instagram: o token vence em 60 dias e o Helpy renova sozinho a partir desta data
+          ...(tipo === 'instagram' ? { token_renovado_em: new Date().toISOString() } : {}),
+        },
         erro: null,
       };
       const { data: canal, error } = existente
@@ -273,7 +287,11 @@ Deno.serve(async (req) => {
         canal.config = r.config;
       }
       await guardarSegredo(admin, canal.id, { token, ...(appSecret ? { app_secret: appSecret } : {}), ...(pin ? { pin } : {}) });
-      await assinarAvisos(tipo, token, dados.config?.waba_id ?? '');
+      const semAvisos = await assinarAvisos(tipo, token, dados.config?.waba_id ?? '');
+      if (semAvisos) {
+        canal.erro = semAvisos;
+        await admin.from('canais').update({ erro: semAvisos }).eq('id', canal.id);
+      }
       // Discord: o bot ganha o nome e a foto do assistente e o endereço é cadastrado sozinho
       let discord = null;
       if (tipo === 'discord') {
@@ -309,8 +327,15 @@ Deno.serve(async (req) => {
           const r = await ativarEGravar(admin, canal, token, pin);
           if (r.erro) return json({ ok: false, erro: r.erro, aguardando: r.status === 'pendente' });
           return json({ ok: true });
-        } else if (canal.tipo === 'instagram') await conferirInstagram(token);
-        else await conferirDiscord(token);
+        } else if (canal.tipo === 'instagram') {
+          await conferirInstagram(token);
+          // confere (e liga, se faltar) os avisos de mensagem do Direct
+          const semAvisos = await assinarAvisos('instagram', token, '');
+          if (semAvisos) {
+            await admin.from('canais').update({ erro: semAvisos }).eq('id', canal.id);
+            return json({ ok: false, erro: semAvisos });
+          }
+        } else await conferirDiscord(token);
       } catch (e) {
         const erro = (e as Error).message.slice(0, 500);
         await admin.from('canais').update({ status: statusDoErro(erro), erro }).eq('id', canal.id);
@@ -355,13 +380,22 @@ Deno.serve(async (req) => {
       if (dados.externo_id !== canal.externo_id) throw new UserError('Este token é de outra conta. Use o token da mesma conta conectada.');
       const antigo = await segredoDo(admin, canal.id).catch(() => null);
       await guardarSegredo(admin, canal.id, { ...(antigo ?? {}), token, ...(appSecret ? { app_secret: appSecret } : {}) });
-      await admin.from('canais').update({ status: 'ativo', erro: null, nome: dados.nome.slice(0, 120) }).eq('id', canal.id);
+      await admin.from('canais').update({
+        status: 'ativo', erro: null, nome: dados.nome.slice(0, 120),
+        ...(canal.tipo === 'instagram' ? { config: { ...(canal.config ?? {}), token_renovado_em: new Date().toISOString() } } : {}),
+      }).eq('id', canal.id);
       if (canal.tipo === 'whatsapp') {
         const pin = antigo?.pin ?? String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000));
         if (!antigo?.pin) await guardarSegredo(admin, canal.id, { ...(antigo ?? {}), token, ...(appSecret ? { app_secret: appSecret } : {}), pin });
         await ativarEGravar(admin, { ...canal, status: 'ativo' }, token, pin);
       }
-      if (canal.tipo !== 'discord') await assinarAvisos(canal.tipo, token, String(canal.config?.waba_id ?? ''));
+      if (canal.tipo !== 'discord') {
+        const semAvisos = await assinarAvisos(canal.tipo, token, String(canal.config?.waba_id ?? ''));
+        if (semAvisos) {
+          await admin.from('canais').update({ erro: semAvisos }).eq('id', canal.id);
+          return json({ ok: true, aviso: semAvisos });
+        }
+      }
       return json({ ok: true });
     }
 

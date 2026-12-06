@@ -82,11 +82,35 @@ export function pedacos(texto: string, max: number): string[] {
 export class ErroDoCanal extends Error {
   status: number;
   corpo: string;
+  /** o problema é do canal inteiro (token, permissão, conta bloqueada), não de um cliente só */
+  doCanal: boolean;
   constructor(servico: string, status: number, corpo: string) {
     super(explicar(servico, status, corpo));
     this.status = status;
     this.corpo = corpo;
+    this.doCanal = travaOCanal(status, corpo, this.message);
   }
+}
+
+/**
+ * Erros que valem para todos os clientes do canal: o dono precisa agir. Os de um cliente só
+ * (janela de 24 h, pessoa que bloqueou mensagens, pausa pedida pela Meta) não mudam o canal.
+ */
+function travaOCanal(status: number, corpo: string, texto: string): boolean {
+  if (texto === ESPERA_META || texto === LIMITE_META) return true;
+  if (texto.startsWith('Passaram mais de 24 horas')) return false; // a Meta manda esse com o código 10 às vezes
+  let meta: { code?: number; error_subcode?: number } = {};
+  let discord = 0;
+  try {
+    const j = JSON.parse(corpo);
+    meta = j?.error ?? {};
+    discord = Number(j?.code) || 0;
+  } catch { /* corpo não é JSON */ }
+  const code = meta.code ?? 0;
+  if (status === 401 || code === 190 || code === 10 || (code >= 200 && code < 300)) return true;
+  if (code === 100 && meta.error_subcode === 33) return true;
+  if ([368, 131031, 131042, 130497, 131030, 133010, 133005].includes(code)) return true;
+  return discord === 50013 || discord === 50001;
 }
 
 /** Texto da Meta quando a conta nova do WhatsApp Business ainda está em análise: o canal fica "aguardando", não "com erro". */
@@ -199,7 +223,10 @@ export async function enviarPeloCanal(db: SupabaseClient, canal: Canal, contato:
     }
   } else if (canal.tipo === 'instagram') {
     const corpo = autor ? `${autor.nome} (equipe):\n${texto}` : texto;
-    for (const parte of pedacos(corpo, 1000)) {
+    // o Instagram aceita até 1000 bytes por mensagem (acento e emoji ocupam mais de um)
+    const bytes = (t: string) => new TextEncoder().encode(t).length;
+    const partes = pedacos(corpo, 1000).flatMap((p) => (bytes(p) <= 1000 ? [p] : pedacos(p, Math.floor((1000 * p.length) / bytes(p)) - 20)));
+    for (const parte of partes) {
       const r = await pedir(`${GRAPH_IG}/me/messages`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
@@ -485,6 +512,28 @@ export async function conferirInstagram(token: string) {
   const id = String(r.user_id ?? r.id ?? '');
   if (!id) throw new Error('O Instagram não devolveu o id da conta profissional.');
   return { externo_id: id, nome: r.username ? `@${r.username}` : id };
+}
+
+/** Instagram: nome e @ de quem mandou a mensagem (para o atendimento não aparecer só com um número). */
+export async function perfilInstagram(db: SupabaseClient, canal: Canal, contato: string): Promise<{ nome: string | null; rotulo: string | null }> {
+  try {
+    const token = await tokenDo(db, canal.id);
+    const r = await pedir(`${GRAPH_IG}/${encodeURIComponent(contato)}?fields=name,username`, { headers: { Authorization: `Bearer ${token}` } }, 'O Instagram') as { name?: string; username?: string } | null;
+    return { nome: r?.name?.trim() || r?.username || null, rotulo: r?.username ? `@${r.username}` : null };
+  } catch {
+    return { nome: null, rotulo: null }; // sem o perfil o atendimento segue igual
+  }
+}
+
+/**
+ * Instagram: o token dura 60 dias. A Meta deixa trocar por um novo (mais 60 dias) a partir
+ * de um dia de uso, então o Helpy renova sozinho de tempos em tempos e o dono nunca precisa colar outro.
+ */
+export async function renovarTokenInstagram(token: string): Promise<string> {
+  const url = `https://graph.instagram.com/refresh_access_token?grant_type=ig_refresh_token&access_token=${encodeURIComponent(token)}`;
+  const r = await pedir(url, {}, 'O Instagram') as { access_token?: string } | null;
+  if (!r?.access_token) throw new Error('O Instagram não devolveu o token novo.');
+  return r.access_token;
 }
 
 /** Discord: confere o token do bot, pega o id e a chave pública do app e registra o comando /helpy. */
