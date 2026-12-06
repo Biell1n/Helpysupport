@@ -24,6 +24,7 @@
 // ============================================================
 
 import type Anthropic from 'npm:@anthropic-ai/sdk@^0.131.0';
+import { chaveDoDossie, escreverDossie } from '../_shared/dossie.ts';
 import { corsHeaders, json, UserError } from '../_shared/cors.ts';
 import { admin, configLigada, profileOf, requireUser, exigirTermos } from '../_shared/db.ts';
 import { precosPorOpcao, vendeOnline } from '../_shared/pedidos.ts';
@@ -2139,6 +2140,17 @@ Deno.serve(async (req) => {
         console.error('[briefing]', (e as Error).message);
       }
       s.meta.conversa = conversaDe(s.messages).slice(-80);
+      // manual do especialista do ramo: escrito uma vez (de novo só se mudar o ramo ou o tipo de negócio)
+      try {
+        const base = { business_model: s.meta.business_model, business_type: s.meta.ramo };
+        const meta = s.meta as Record<string, unknown>;
+        if (!meta.dossie || meta.dossie_chave !== chaveDoDossie(base)) {
+          meta.dossie = await escreverDossie({ ...base, owner_id: user.id, id: assistantId, schema: s.schema, config: s.config });
+          meta.dossie_chave = chaveDoDossie(base);
+        }
+      } catch (e) {
+        console.error('[dossie]', (e as Error).message);
+      }
 
       // quis o link de pagamento e a Carteira não está ativa: a escolha fica guardada, o assistente anota
       // o pedido enquanto isso (atendimento.ts) e a tela diz o que falta
