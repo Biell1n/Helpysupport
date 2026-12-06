@@ -1071,11 +1071,12 @@ async function executar(r: Rodada, nome: string, args: Record<string, unknown>, 
   if (nome === 'chamar_atendente') {
     const chamados = regrasDeChamado(cfg);
     if (!chamados.ativos) return { ok: false, mensagem: 'Este atendimento não abre chamados. Resolva você mesmo.' };
-    // no site sem conta: basta nome e um telefone de verdade (a equipe precisa ter como responder)
+    // no site sem conta: basta nome e um telefone de verdade (a equipe precisa ter como responder).
+    // O teste do painel é como o site sem conta: pede o mesmo, para o dono ver o que o cliente vai ver
     const nomeLead = String(args.nome ?? '').trim().slice(0, 120);
     const contatoLead = String(args.contato ?? '').trim().slice(0, 120);
     const contatoOk = contatoLead.replace(/\D/g, '').length >= 10 || /\S+@\S+\.\S+/.test(contatoLead);
-    if (!r.teste && !r.cliente && !r.canal) {
+    if (!r.cliente && !r.canal) {
       if (nomeLead.length < 2 || !contatoOk) {
         return {
           ok: false,
