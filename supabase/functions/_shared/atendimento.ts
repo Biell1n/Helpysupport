@@ -1420,8 +1420,11 @@ export async function responder(r: Rodada, historico: Array<{ role: string; cont
   let texto = '';
   const ditoAntes: string[] = [];
   let modelo = MODELS.atendimento;
-  // Venda inteligente ligada: negociar pede mais raciocínio (mesmo modelo, só pensa mais; o pensamento é barato)
-  const esforco = system.some((b) => b.text.includes('VENDA INTELIGENTE (')) ? 'high' : 'medium';
+  // Venda inteligente: pensa mais só na hora de negociar (preço, desconto, concorrente, fechar, parcela). No resto da
+  // conversa (descoberta, dúvidas) o esforço é o normal, e a Venda inteligente custa o mesmo que um assistente comum
+  const ultimaDoCliente = [...historico].reverse().find((m) => m.role === 'user')?.content ?? '';
+  const horaDeNegociar = /desconto|caro|barat|pre[çc]o|valor|quanto (fica|custa|sai)|or[çc]amento|parcel|concorr|proposta|fech(a|ar|o|amos)|condi[çc][ãa]o|brinde|cobr(e|ir)|%|r\$|\d{3,}/i.test(ultimaDoCliente);
+  const esforco = system.some((b) => b.text.includes('VENDA INTELIGENTE (')) && horaDeNegociar ? 'high' : 'medium';
   const usadas = new Set<string>();
   for (let i = 0; i < 6; i++) {
     const chamar = (m: string, mensagens: Anthropic.MessageParam[]) =>
