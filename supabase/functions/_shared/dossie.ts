@@ -9,7 +9,7 @@
 
 import { addUsage, anthropic, emptyUsage, logUsage, MODELS, textOf } from './ai.ts';
 import { admin } from './db.ts';
-import { describeConfig, normalizeConfig, type Schema } from './schema.ts';
+import { allCollections, normalizeConfig, type Schema, valueOf } from './schema.ts';
 
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void } | undefined;
 
@@ -56,7 +56,16 @@ export async function escreverDossie(
   const modelo = a.business_model || a.schema?.business_model || 'servico';
   const ramo = String(a.business_type ?? '').trim() || 'o ramo descrito na ficha';
   const roteiro = modelo === 'educacional' ? ROTEIRO_PROFESSOR : modelo === 'suporte' ? ROTEIRO_SUPORTE : ROTEIRO_VENDA;
-  const ficha = a.schema ? describeConfig(a.schema, normalizeConfig(a.config)).slice(0, 12000) : '';
+  // só o que define o ramo (o que fazem, para quem, os nomes do que oferecem): nada de preço, prazo ou condição,
+  // para o manual não repetir a ficha nem ficar desatualizado quando o dono mudar um valor
+  const cfg = normalizeConfig(a.config);
+  const sobre = ['nome_negocio', 'descricao_negocio', 'publico_alvo', 'assuntos_cobertos', 'nivel_alunos', 'materia']
+    .map((k) => valueOf(cfg, k)).filter(Boolean).join('\n').slice(0, 3000);
+  const itens = (a.schema ? allCollections(a.schema) : [])
+    .filter((c) => !['contatos', 'faq'].includes(c.key))
+    .flatMap((c) => (cfg.collections[c.key] ?? []).map((it) => String(it?.[c.item_fields[0]?.key] ?? '').trim()).filter(Boolean))
+    .slice(0, 40).join(', ');
+  const ficha = `${sobre}${itens ? `\nO que oferecem: ${itens}` : ''}`;
   const usage = emptyUsage();
   const res = await anthropic.messages.create({
     model: MODELS.builder,
@@ -69,21 +78,25 @@ export async function escreverDossie(
         `Escreva o MANUAL DO ESPECIALISTA para um atendente de IA deste negócio: o conhecimento de ofício que só um profissional experiente tem, ` +
         `para ele atender como um sênior. Em português do Brasil, em tópicos curtos ("- "), nestas seções:\n` +
         roteiro.map((r, i) => `${i + 1}. ${r}`).join('\n') +
-        `\n\nRegras: nada genérico que serviria para qualquer negócio; tudo específico deste ramo. Não escreva dados deste negócio ` +
-        `(preço, prazo, endereço, condição, política): esses vêm da ficha e mandam sempre. Nunca contradiga a ficha abaixo. ` +
-        `Sem introdução nem conclusão. No máximo 2800 caracteres.\n\n<ficha_do_negocio>\n${ficha}\n</ficha_do_negocio>`,
+        `\n\nRegras: nada genérico que serviria para qualquer negócio; tudo específico deste ramo. Nenhum número, preço, prazo, ` +
+        `desconto, condição ou política (nem de mercado): isso vem da ficha do negócio, que muda e manda sempre. Fale do ofício, ` +
+        `não deste negócio em particular. Sem introdução nem conclusão. No máximo 2500 caracteres.\n\n<sobre_o_negocio>\n${ficha}\n</sobre_o_negocio>`,
     }],
   });
   addUsage(usage, res.usage);
   await logUsage(admin, a.owner_id, a.id ?? null, 'interno', MODELS.builder, usage).catch(() => {});
   let texto = textOf(res.content as Array<{ type: string; text?: string }>).trim();
-  if (res.stop_reason === 'max_tokens') texto = texto.slice(0, Math.max(texto.lastIndexOf('\n'), 0)) || texto;
-  return texto.slice(0, 3200);
+  // passou do tamanho: corta na última linha inteira, nunca no meio de uma palavra
+  if (res.stop_reason === 'max_tokens' || texto.length > 3000) {
+    const ate = texto.slice(0, 3000);
+    texto = ate.slice(0, Math.max(ate.lastIndexOf('\n'), 0)) || ate;
+  }
+  return texto;
 }
 
 /** A chave que diz se o dossiê ainda vale: muda quando muda o ramo ou o tipo de negócio. */
 export const chaveDoDossie = (a: { business_model?: string | null; business_type?: string | null }) =>
-  `${a.business_model ?? ''}|${String(a.business_type ?? '').trim().toLowerCase()}`;
+  `v2|${a.business_model ?? ''}|${String(a.business_type ?? '').trim().toLowerCase()}`; // v2: só ofício, sem dados da ficha
 
 /**
  * Assistente publicado antes do dossiê existir: escreve em segundo plano, sem atrasar a conversa.
