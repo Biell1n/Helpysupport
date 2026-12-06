@@ -26,7 +26,46 @@ const PRICES: Record<string, [number, number, number, number]> = {
   'claude-opus-5-5': [4, 20, 0.2, 5],
 };
 
-export const anthropic = new Anthropic({ apiKey: Deno.env.get('ANTHROPIC_API_KEY') });
+/**
+ * Crédito da IA acabou (ou a chave foi recusada): nada do Helpy responde. Avisa no painel de quem
+ * administra o Helpy (contas no plano interno), uma vez por dia, para não ficar fora do ar sem ninguém saber.
+ */
+let avisadoEm = 0;
+async function avisarFaltaDeCredito(motivo: string) {
+  if (Date.now() - avisadoEm < 30 * 60_000) return; // no máximo uma tentativa a cada meia hora por instância
+  avisadoEm = Date.now();
+  try {
+    const { admin } = await import('./db.ts');
+    const dia = new Date().toISOString().slice(0, 10);
+    const chave = `servico:ia-sem-credito:${dia}`;
+    const { data: donos } = await admin.from('profiles').select('id').eq('plan', 'interno');
+    for (const d of donos ?? []) {
+      const { count } = await admin.from('alertas').select('id', { count: 'exact', head: true }).eq('owner_id', d.id).eq('chave', chave);
+      if (count) continue;
+      await admin.from('alertas').insert({
+        owner_id: d.id, origem: 'sistema', chave,
+        assunto: 'A IA do Helpy parou: ' + motivo,
+        detalhe: 'Nenhum assistente nem o criador conseguem responder até isso ser resolvido. Entre em console.anthropic.com, em Plans & Billing, recarregue o crédito e ligue a recarga automática.',
+      });
+    }
+  } catch (e) {
+    console.error('[ia] aviso de crédito', (e as Error).message);
+  }
+}
+
+export const anthropic = new Anthropic({
+  apiKey: Deno.env.get('ANTHROPIC_API_KEY'),
+  // olha toda resposta da IA: crédito no fim ou chave recusada viram aviso para quem administra o Helpy
+  fetch: async (url: RequestInfo | URL, init?: RequestInit) => {
+    const r = await fetch(url, init);
+    if (r.status === 400 || r.status === 401 || r.status === 403) {
+      const texto = await r.clone().text().catch(() => '');
+      if (/credit balance is too low/i.test(texto)) avisarFaltaDeCredito('o crédito acabou').catch(() => {});
+      else if (r.status === 401 || /invalid x-api-key|authentication_error/i.test(texto)) avisarFaltaDeCredito('a chave da IA foi recusada').catch(() => {});
+    }
+    return r;
+  },
+});
 
 // pesquisa na internet do atendente: US$ 10 por mil buscas
 const PRECO_BUSCA = 0.01;
