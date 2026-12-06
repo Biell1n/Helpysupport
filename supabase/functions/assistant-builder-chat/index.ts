@@ -2090,7 +2090,7 @@ Deno.serve(async (req) => {
       if (body.alerta_id) {
         await admin.from('alertas').update({ visto_em: agora, resposta, respondido_em: agora }).eq('id', String(body.alerta_id)).eq('owner_id', user.id);
       }
-      let entregue = false;
+      let entregue: boolean | 'com_equipe' = false;
       if (body.lacuna_id) {
         const { data: g } = await admin.from('assistant_gaps').update({ resolvida: true }).eq('id', String(body.lacuna_id)).eq('assistant_id', assistantId).select('conversa_id').maybeSingle();
         // quem perguntou ainda está na conversa: a resposta chega para ele também

@@ -191,6 +191,7 @@ export async function atenderNoCanal(
   // janela em blocos: o histórico continua saindo do cache nas conversas longas
   const hist = janelaAlinhada((ultimas ?? []).slice().reverse(), totalMsgs ?? (ultimas ?? []).length, 24).reverse();
 
+  const inicioRodada = new Date().toISOString();
   const cfg = structuredClone((assistant as Assistant).config);
   if (!plan.chamadosAvancados) {
     delete cfg.fields.codigo_chamado;
@@ -210,6 +211,13 @@ export async function atenderNoCanal(
     sinais: {},
   }, (hist ?? []).reverse());
   await logUsage(db, canal.owner_id, canal.assistant_id, 'atendimento', r.model, r.usage);
+  // a equipe assumiu (ou respondeu) enquanto o assistente pensava: a resposta dele não sai
+  if (chamadoAberto) {
+    const { data: agora } = await db.from('conversations').select('status').eq('id', c.id).maybeSingle();
+    const { count: daEquipe } = await db.from('conversation_messages').select('id', { count: 'exact', head: true })
+      .eq('conversation_id', c.id).eq('role', 'agent').gte('created_at', inicioRodada);
+    if (agora?.status === 'human' || (daEquipe ?? 0) > 0) return null;
+  }
   await db.from('conversation_messages').insert({ conversation_id: c.id, role: 'assistant', content: r.texto });
   return paraOCanal(canal.tipo, r.texto);
 }
@@ -225,10 +233,18 @@ export async function retomarComRetorno(
   conversaId: string,
   dono: string,
   retorno: { pergunta: string; resposta: string },
-): Promise<boolean> {
+): Promise<boolean | 'com_equipe'> {
   const { data: c } = await db.from('conversations')
     .select('id, owner_id, assistant_id, status, canal_id, contato_externo, lead_nome, last_message_at, teste').eq('id', conversaId).maybeSingle();
-  if (!c || c.owner_id !== dono || c.status === 'closed' || c.status === 'human') return false;
+  if (!c || c.owner_id !== dono || c.status === 'closed') return false;
+  // alguém da equipe está atendendo: a resposta fica anotada na conversa para essa pessoa (o cliente não vê a nota)
+  if (c.status === 'human') {
+    await db.from('conversation_messages').insert({
+      conversation_id: c.id, role: 'system', author_name: 'nota:retorno',
+      content: `Resposta dada em Avisos (o cliente ainda não viu): ${retorno.pergunta} — ${retorno.resposta}`.slice(0, 1500),
+    });
+    return 'com_equipe';
+  }
   // passou de um dia: a pessoa já foi embora (e o WhatsApp só deixa responder em 24 h)
   if (Date.now() - new Date(c.last_message_at).getTime() > 24 * 3600e3) return false;
   const { data: assistant } = await db.from('assistants').select('*').eq('id', c.assistant_id).maybeSingle();

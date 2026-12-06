@@ -290,9 +290,19 @@ Deno.serve(async (req) => {
     if (action === 'reabrir') {
       const c = await conversaDo(assistant.id, visitorId, clienteId, body.conversation_id);
       if (!c) throw new UserError('Conversa não encontrada.', 404);
-      // se já tinha ido para a equipe, volta para a fila dela
-      const status = c.escalado_em ? 'waiting' : 'bot';
+      // se já tinha ido para a equipe, volta para quem estava atendendo (ou para a fila, se ninguém tinha assumido)
+      const { data: dono } = await admin.from('conversations').select('assumido_por').eq('id', c.id).maybeSingle();
+      const status = !c.escalado_em ? 'bot' : dono?.assumido_por ? 'human' : 'waiting';
       await admin.from('conversations').update({ status, fechado_em: null, encerrado_por: null, nota: null, feedback_texto: null }).eq('id', c.id);
+      if (c.escalado_em && !c.teste) {
+        await alertar(admin, assistant.owner_id, {
+          assistant_id: assistant.id, conversation_id: c.id, origem: 'sistema', chave: `reaberto:${c.id}:${Date.now()}`,
+          assunto: `O cliente do atendimento ${String(c.numero ?? '').padStart(4, '0')} ainda precisa de ajuda`,
+          detalhe: status === 'human'
+            ? `Ele reabriu o atendimento, que voltou para ${c.assumido_nome || 'quem estava atendendo'}.`
+            : 'Ele reabriu o atendimento, que voltou para a fila.',
+        });
+      }
       return json({ ok: true, status });
     }
 
@@ -592,6 +602,13 @@ Deno.serve(async (req) => {
       .like('author_name', 'evento:%')
       .gte('created_at', inicioRodada)
       .order('created_at');
+    // a equipe assumiu (ou respondeu) enquanto o assistente pensava: quem fala agora é ela, a resposta dele não sai
+    if (c.status === 'waiting') {
+      const agora = (await conversaDo(assistant.id, visitorId, clienteId, c.id)) ?? c;
+      const { count: daEquipe } = await admin.from('conversation_messages').select('id', { count: 'exact', head: true })
+        .eq('conversation_id', c.id).eq('role', 'agent').gte('created_at', inicioRodada);
+      if (agora.status === 'human' || (daEquipe ?? 0) > 0) return json({ ...estado(agora), message: null, eventos: eventos ?? [], modo: 'humano' });
+    }
     await admin.from('conversation_messages').insert({ conversation_id: c.id, role: 'assistant', content: resposta });
     const atual = (await conversaDo(assistant.id, visitorId, clienteId, c.id)) ?? c;
     return json({

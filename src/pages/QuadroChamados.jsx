@@ -55,9 +55,17 @@ export default function QuadroChamados({ onAbrir, onLista, assistentes, recarreg
         ? { status: 'closed', fechado_em: agora, encerrado_por: 'equipe' }
         : { status: 'waiting', assumido_por: null, assumido_nome: null, assumido_em: null, fechado_em: null, encerrado_por: null, escalado_em: c.escalado_em ?? agora };
     setCards((cs) => cs.map((x) => (x.id === id ? { ...x, ...patch } : x))); // já mostra; desfaz se der erro
-    const { error } = await supabase.from('conversations').update(patch).eq('id', id);
+    let q = supabase.from('conversations').update(patch).eq('id', id);
+    // assumir pelo quadro também não passa por cima de quem já assumiu (o card pode estar desatualizado)
+    if (para === 'human') q = q.or(`status.neq.human,assumido_por.eq.${user.id}`);
+    const { data: mudou, error } = await q.select('id');
     if (error) {
       avisar('Não deu para mover o chamado', { erro: true, texto: error.message });
+      carregar();
+      return;
+    }
+    if (!mudou?.length) {
+      avisar('Outra pessoa já assumiu este chamado', { erro: true, texto: 'O quadro foi atualizado com quem está atendendo.' });
       carregar();
       return;
     }
@@ -93,7 +101,9 @@ export default function QuadroChamados({ onAbrir, onLista, assistentes, recarreg
       ) : (
       <div className="quadro">
         {COLUNAS.map((col) => {
-          const lista = (cards ?? []).filter((c) => c.status === col.id);
+          // na fila, o urgente vem primeiro (dentro de cada prioridade, o mais antigo antes)
+          const lista = (cards ?? []).filter((c) => c.status === col.id)
+            .sort((a, b) => (col.id === 'waiting' ? (b.prioridade === 'alta') - (a.prioridade === 'alta') : 0));
           return (
             <section
               key={col.id}

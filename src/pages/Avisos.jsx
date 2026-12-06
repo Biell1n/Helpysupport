@@ -49,7 +49,9 @@ export default function Avisos() {
       setRespondendo(null);
       setResposta('');
       avisar('O assistente aprendeu', {
-        texto: r?.entregue ? 'O assistente já retomou o atendimento de quem perguntou.' : 'A partir de agora ele responde isso sozinho.',
+        texto: r?.entregue === 'com_equipe'
+          ? 'Quem perguntou está sendo atendido pela equipe: a resposta ficou anotada na conversa para quem está atendendo.'
+          : r?.entregue ? 'O assistente já retomou o atendimento de quem perguntou.' : 'A partir de agora ele responde isso sozinho.',
       });
     } catch (e) {
       avisar('Não deu para salvar', { erro: true, texto: e.message });
