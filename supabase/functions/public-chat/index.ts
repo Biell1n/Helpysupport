@@ -21,7 +21,7 @@
 import { corsHeaders, json, UserError } from '../_shared/cors.ts';
 import { admin, profileOf, requireUser, userFrom, usoDoMes } from '../_shared/db.ts';
 import { logUsage } from '../_shared/ai.ts';
-import { alertar, type Assistant, responder } from '../_shared/atendimento.ts';
+import { alertar, type Assistant, responder, janelaAlinhada } from '../_shared/atendimento.ts';
 import { bloqueioAtivo, textoDoBloqueio } from '../_shared/bloqueios.ts';
 import { inicioDoMes, limitePorConversa, planOf, trialExpirado } from '../_shared/plans.ts';
 import { normalizeConfig, sugestoesIniciais, valueOf } from '../_shared/schema.ts';
@@ -522,13 +522,15 @@ Deno.serve(async (req) => {
       }
     }
 
-    const { data: brutas } = await admin
+    const { data: ultimas, count: totalMsgs } = await admin
       .from('conversation_messages')
-      .select('role, content, author_name')
+      .select('role, content, author_name', { count: 'exact' })
       .eq('conversation_id', c.id)
       .or('role.in.(user,assistant,agent),and(role.eq.system,author_name.eq.carrinho)')
       .order('created_at', { ascending: false })
-      .limit(30);
+      .limit(46);
+    // janela em blocos (ver janelaAlinhada): o histórico continua saindo do cache nas conversas longas
+    const brutas = janelaAlinhada((ultimas ?? []).slice().reverse(), totalMsgs ?? (ultimas ?? []).length, 30).reverse();
     // mudança no carrinho pela tela: vira um recado no começo da mensagem seguinte do cliente
     // (só a última mudança antes de cada mensagem vale)
     const hist: { role: string; content: string }[] = [];

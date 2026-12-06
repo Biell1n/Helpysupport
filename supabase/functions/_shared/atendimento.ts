@@ -204,6 +204,19 @@ function regraDeFrete(cfg: Config): string {
   return base;
 }
 
+/**
+ * Janela do histórico que anda em blocos: com as últimas mensagens (a mais nova no fim) e o total da conversa,
+ * devolve de um começo alinhado a múltiplos de `passo`. O começo fica igual por várias mensagens e o cache
+ * da conversa acerta; uma janela que anda uma mensagem por vez mudava o começo sempre e tudo era regravado.
+ * Busque `base + passo` mensagens para ter sempre o suficiente.
+ */
+export function janelaAlinhada<T>(ultimas: T[], total: number, base: number, passo = 16): T[] {
+  const inicio = Math.max(0, total - base);
+  const alinhado = inicio - (inicio % passo);
+  const quer = Math.min(ultimas.length, total - alinhado);
+  return ultimas.slice(ultimas.length - quer);
+}
+
 /** Ferramentas que só avisam a equipe: não mudam o que está sendo dito ao cliente. */
 const SO_AVISAM = new Set(['registrar_lacuna', 'avisar_equipe', 'registrar_contato']);
 
