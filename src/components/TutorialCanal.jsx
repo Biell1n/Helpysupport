@@ -167,13 +167,16 @@ export const GUIAS = {
         itens: [
           <>Em <b>Configurações do app → Básico</b>, cole a política que o Helpy gera para a sua empresa (em <b>Canais → Configurar</b>) na <b>URL da Política de Privacidade</b> e na de <b>Exclusão de dados</b>. Salve.</>,
           <>Em <b>Revisão do app</b>, solicite <i>instagram_business_manage_messages</i>. A Meta pede a <b>verificação da empresa</b> e uma gravação de tela do atendimento; a análise leva alguns dias.</>,
-          <>Quando aprovar, clique em <b>Publicar</b>, no menu da esquerda. Até lá, o assistente já responde quem está em <b>Funções do app → Testadores</b>: dá para testar com a sua própria conta.</>,
+          <>Quando aprovar, clique em <b>Publicar</b>, no menu da esquerda.</>,
+          <><b>Para testar antes da aprovação:</b> use outra conta do Instagram (a sua pessoal, por exemplo; a conta da empresa não manda Direct para ela mesma). Em <b>Funções do app → Funções</b>, adicione essa conta como <b>Testador do Instagram</b> e aceite o convite nela (no Instagram: Configurações → Apps e sites → Convites de testador). Depois mande uma mensagem dela para a empresa.</>,
+          <>Se a mensagem do testador não chegar, cole a política (item acima) e clique em <b>Publicar</b>: com o app publicado, a Meta já manda as mensagens dos testadores, mesmo antes da aprovação.</>,
         ],
       },
     ],
     erros: [
       ['Mensagem não chega no Helpy', 'Confira "Permitir acesso às mensagens" no app do Instagram e se o campo "messages" está assinado no webhook.'],
-      ['Só responde para mim', 'A Meta ainda não liberou a permissão de mensagens ou o app não foi publicado. Até lá, só quem é testador do app recebe resposta.'],
+      ['Só responde os testadores', 'A Meta ainda não liberou a permissão de mensagens ou o app não foi publicado. Até lá, só quem é testador do app recebe resposta.'],
+      ['Respondi pelo app do Instagram e o assistente parou', 'É de propósito: quando alguém da empresa responde pelo app, a conversa passa para a equipe em Atendimentos. Para o assistente voltar, devolva a conversa a ele por lá.'],
     ],
   },
 

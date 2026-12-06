@@ -13,7 +13,7 @@ import { profileOf, usoDoMes } from './db.ts';
 import { bloqueioAtivo } from './bloqueios.ts';
 import { limitePorConversa, planOf, trialExpirado } from './plans.ts';
 import { assistenteNoPlano, canalNoPlano } from './limites.ts';
-import { type Canal, enviarPeloCanal, noPrivadoDoDiscord, NOMES } from './canais.ts';
+import { type Canal, enviarPeloCanal, noPrivadoDoDiscord, NOMES, perfilInstagram } from './canais.ts';
 import { MOTIVO_APRENDIZ, MOTIVO_RECADO, recadoPodeSeguir, usarExtra } from './extra.ts';
 
 const PASSOU_PARA_EQUIPE =
@@ -106,6 +106,11 @@ export async function atenderNoCanal(
         if (!gastou && !(await usarExtra(db, profile, 'atendimento'))) recado = true;
       }
     }
+    // o Instagram só manda um número: o nome e o @ da pessoa vêm do perfil
+    if (canal.tipo === 'instagram' && !contato.nome && !contato.rotulo) {
+      const p = await perfilInstagram(db, canal, contato.id);
+      contato = { ...contato, nome: p.nome, rotulo: p.rotulo };
+    }
     const contatoTexto = contato.rotulo || (contato.telefone ? `+${contato.telefone}` : `${NOMES[canal.tipo]} ${contato.id}`);
     const { data: nova, error } = await db.from('conversations').insert({
       assistant_id: canal.assistant_id,
@@ -123,6 +128,17 @@ export async function atenderNoCanal(
     }).select('id, status, escalado_em, last_message_at').single();
     if (error) throw error;
     c = nova as Conversa;
+    // duas mensagens quase juntas de um contato novo chegam em avisos separados e
+    // cada uma abriria um atendimento: fica só o mais antigo (o outro ainda está vazio)
+    const { data: primeira } = await db.from('conversations')
+      .select('id, status, escalado_em, last_message_at, motivo, titulo')
+      .eq('owner_id', canal.owner_id).eq('canal_id', canal.id).eq('contato_externo', contato.id).neq('status', 'closed')
+      .order('created_at', { ascending: true }).order('id', { ascending: true }).limit(1).maybeSingle();
+    if (primeira && primeira.id !== nova.id) {
+      await db.from('conversations').delete().eq('id', nova.id);
+      c = primeira as Conversa;
+      recado = false; // quem abriu o primeiro já cuida do recado
+    }
   } else if (c.status === 'closed') {
     const status = c.escalado_em ? 'waiting' : 'bot';
     await db.from('conversations').update({ status, fechado_em: null, encerrado_por: null }).eq('id', c.id);
@@ -211,8 +227,8 @@ export async function atenderNoCanal(
     sinais: {},
   }, (hist ?? []).reverse());
   await logUsage(db, canal.owner_id, canal.assistant_id, 'atendimento', r.model, r.usage);
-  // a equipe assumiu (ou respondeu) enquanto o assistente pensava: a resposta dele não sai
-  if (chamadoAberto) {
+  // a equipe assumiu (ou respondeu, até pelo app do Instagram) enquanto o assistente pensava: a resposta dele não sai
+  {
     const { data: agora } = await db.from('conversations').select('status').eq('id', c.id).maybeSingle();
     const { count: daEquipe } = await db.from('conversation_messages').select('id', { count: 'exact', head: true })
       .eq('conversation_id', c.id).eq('role', 'agent').gte('created_at', inicioRodada);

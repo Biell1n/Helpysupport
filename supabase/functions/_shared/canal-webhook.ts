@@ -23,15 +23,16 @@ import {
   type Canal,
   DISCORD_HELPY,
   enviarPeloCanal,
+  ErroDoCanal,
   jaVista,
   responderInteracaoDiscord,
   segredoDo,
   statusDoErro,
   type TipoCanal,
 } from './canais.ts';
-import { atenderNoCanal } from './canal-atender.ts';
+import { atenderNoCanal, paraOCanal } from './canal-atender.ts';
 import { helpyNoTicket, type Interacao, interacaoDoTicket, type MensagemGateway, mensagemDoGateway, sondarTickets, ticketDo } from './discord-tickets.ts';
-import { ativarEGravar, guardarSegredo, registrarComandosHelpy } from './canais.ts';
+import { ativarEGravar, guardarSegredo, registrarComandosHelpy, renovarTokenInstagram } from './canais.ts';
 import { alertar } from './atendimento.ts';
 import { aprenderPendentes } from './aprendizado.ts';
 
@@ -55,6 +56,9 @@ async function canalPor(tipo: TipoCanal, externoId: string): Promise<Canal | nul
 }
 
 async function marcarErro(canal: Canal, e: unknown) {
+  // erro de um cliente só (janela de 24 h, pessoa que bloqueou mensagens, pausa da Meta): o canal segue bem
+  const doCanal = e instanceof ErroDoCanal ? e.doCanal : /Token do canal não encontrado/.test(String((e as Error)?.message ?? e));
+  if (!doCanal) return;
   const erro = String((e as Error)?.message ?? e).slice(0, 500);
   await admin.from('canais').update({ status: statusDoErro(erro), erro }).eq('id', canal.id);
 }
@@ -144,11 +148,17 @@ async function lerMeta(corpo: Record<string, unknown>): Promise<Recebida[]> {
       const conta = String(e.id ?? '');
       const canal = conta ? await canalPor('instagram', conta) : null;
       if (!canal) continue;
-      type IgEvento = { sender?: { id?: string }; recipient?: { id?: string }; message?: { mid?: string; text?: string; is_echo?: boolean; attachments?: unknown[] } };
+      type IgEvento = {
+        sender?: { id?: string }; recipient?: { id?: string };
+        message?: { mid?: string; text?: string; is_echo?: boolean; is_deleted?: boolean; is_unsupported?: boolean; attachments?: { type?: string }[] };
+      };
       for (const ev of (e.messaging as IgEvento[] | undefined) ?? []) {
         const m = ev.message;
         const de = ev.sender?.id;
         if (!m?.mid || !de) continue;
+        // mensagem apagada pelo cliente, tipo que a Meta não repassa, ou só uma menção no story: nada a responder
+        if (m.is_deleted || m.is_unsupported) continue;
+        if (!m.text && (m.attachments ?? []).every((a) => a?.type === 'story_mention')) continue;
         if (m.is_echo || de === conta) {
           // o que a própria conta mandou: pode ser alguém da empresa respondendo pelo app
           const para = ev.recipient?.id;
@@ -178,7 +188,16 @@ async function ecoDoInstagram(r: Recebida) {
   const { data: recentes } = await admin.from('conversation_messages').select('content')
     .eq('conversation_id', c.id).in('role', ['assistant', 'agent', 'system'])
     .gte('created_at', new Date(Date.now() - 120e3).toISOString());
-  if ((recentes ?? []).some((m) => String(m.content).trim() === r.texto!.trim() || r.texto!.trim().endsWith(String(m.content).trim()))) return;
+  // (o texto sai formatado para o Instagram, em partes de até 1000 letras, e a equipe vai com o nome na frente)
+  const igual = (t: string | null) => (t ?? '').replace(/\s+/g, ' ').trim();
+  const eco = igual(r.texto);
+  const nosso = (recentes ?? []).some((m) => {
+    const enviado = igual(paraOCanal('instagram', String(m.content)));
+    if (!enviado || !eco) return false;
+    // parte de uma resposta longa (só textos compridos, para um "sim" da equipe não ser confundido)
+    return enviado === eco || eco.endsWith(enviado) || (eco.length >= 30 && enviado.includes(eco));
+  });
+  if (nosso) return;
   await admin.from('conversation_messages').insert({ conversation_id: c.id, role: 'agent', content: r.texto, author_name: 'Equipe (pelo app do Instagram)' });
   if (c.status !== 'human') {
     await admin.from('conversations').update({
@@ -232,12 +251,22 @@ async function meta(req: Request): Promise<Response> {
   }
 
   depois((async () => {
+    // a Meta às vezes manda várias mensagens do mesmo contato num aviso só: viram uma
+    // (senão cada uma esperaria a vez e o contato receberia uma resposta por mensagem)
+    const juntas = new Map<string, Recebida>();
     for (const r of validas) {
       if (r.canal.status === 'pausado') continue;
       if (await jaVista(admin, r.id)) continue;
-      if (r.eco) await ecoDoInstagram(r);
-      else await atender(r.canal, r.contato, r.texto);
+      if (r.eco) {
+        await ecoDoInstagram(r);
+        continue;
+      }
+      const chave = `${r.canal.id}|${r.contato.id}`;
+      const antes = juntas.get(chave);
+      if (!antes) juntas.set(chave, { ...r });
+      else if (r.texto !== null) antes.texto = antes.texto === null ? r.texto : `${antes.texto}\n${r.texto}`;
     }
+    for (const r of juntas.values()) await atender(r.canal, r.contato, r.texto);
   })());
   return ok();
 }
@@ -395,7 +424,45 @@ async function rodadaDeAprendizado(): Promise<Response> {
 
 export function ehDoCanal(req: Request): boolean {
   const q = new URL(req.url).searchParams;
-  return q.has('canal') || q.has('discord') || q.has('pendentes') || q.has('aprender');
+  return q.has('canal') || q.has('discord') || q.has('pendentes') || q.has('aprender') || q.has('renovar');
+}
+
+/** Renova o token do Instagram depois deste tempo (ele vence em 60 dias). */
+const RENOVAR_IG_DIAS = 20;
+
+/**
+ * Tokens do Instagram: o agendador do banco chama aqui uma vez por dia. Quem passou de 20 dias
+ * ganha um token novo. Se a Meta recusar o token (venceu ou foi cancelado), o canal fica
+ * "Precisa de atenção" e o dono recebe um aviso para gerar outro.
+ */
+async function renovarTokensInstagram(): Promise<Response> {
+  const agora = new Date();
+  const { data: ultima } = await admin.from('helpy_servicos').select('visto_em').eq('nome', 'instagram-tokens').maybeSingle();
+  if (ultima && agora.getTime() - new Date(ultima.visto_em).getTime() < 6 * 3600e3) return ok('cedo');
+  await admin.from('helpy_servicos').upsert({ nome: 'instagram-tokens', visto_em: agora.toISOString() });
+
+  const { data: canais } = await admin.from('canais').select('id, owner_id, nome, status, erro, config, criado_em').eq('tipo', 'instagram').limit(500);
+  let renovados = 0;
+  for (const c of canais ?? []) {
+    const desde = new Date(String(c.config?.token_renovado_em ?? c.criado_em)).getTime();
+    if (agora.getTime() - desde < RENOVAR_IG_DIAS * 86400e3) continue;
+    try {
+      const segredo = await segredoDo(admin, c.id);
+      const token = await renovarTokenInstagram(segredo.token);
+      await guardarSegredo(admin, c.id, { ...segredo, token });
+      await admin.from('canais').update({ config: { ...(c.config ?? {}), token_renovado_em: agora.toISOString() } }).eq('id', c.id);
+      renovados++;
+    } catch (e) {
+      console.error('instagram-token:', c.id, e);
+      if (!(e instanceof ErroDoCanal && e.doCanal)) continue; // instabilidade: tenta de novo amanhã
+      await admin.from('canais').update({ status: c.status === 'pausado' ? 'pausado' : 'erro', erro: e.message }).eq('id', c.id);
+      await alertar(admin, c.owner_id, {
+        origem: 'sistema', chave: `instagram-token:${c.id}`, assunto: `Instagram ${c.nome ?? ''} parou de responder`.replace(/\s+/g, ' '),
+        detalhe: 'O token do Instagram venceu ou foi cancelado na Meta. Gere um novo no app da Meta (Gerar token) e cole em Canais → Configurar → Trocar token.',
+      });
+    }
+  }
+  return ok(`ok ${renovados}/${canais?.length ?? 0}`);
 }
 
 /**
@@ -436,9 +503,10 @@ async function rechecarPendentes(): Promise<Response> {
 export async function receberDoCanal(req: Request): Promise<Response> {
   try {
     const q = new URL(req.url).searchParams;
-    if (q.has('pendentes') || q.has('aprender') || q.get('discord') === 'sondar') {
+    if (q.has('pendentes') || q.has('aprender') || q.has('renovar') || q.get('discord') === 'sondar') {
       if (!(await doAgendador(req))) return ok('', 401);
       if (q.has('pendentes')) return await rechecarPendentes();
+      if (q.has('renovar')) return await renovarTokensInstagram();
       // estas duas demoram: respondem na hora e seguem trabalhando
       if (q.has('aprender')) depois(rodadaDeAprendizado());
       else depois(sondarTickets());

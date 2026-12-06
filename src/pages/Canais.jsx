@@ -349,8 +349,8 @@ function TrocarToken({ canal, onPronto }) {
     e.preventDefault();
     setEnviando(true);
     try {
-      await chamar('canais', { action: 'trocar_token', canal_id: canal.id, ...f });
-      avisar('Token atualizado', { texto: 'O canal voltou a responder.' });
+      const r = await chamar('canais', { action: 'trocar_token', canal_id: canal.id, ...f });
+      avisar('Token atualizado', r?.aviso ? { texto: r.aviso } : { texto: 'O canal voltou a responder.' });
       onPronto();
     } catch (err) {
       avisar('Não deu para trocar', { erro: true, texto: err.message });
