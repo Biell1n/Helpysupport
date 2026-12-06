@@ -125,7 +125,7 @@ export async function horariosLivres(
   ignorarId?: string,
   // um horário fora da grade que a pessoa pediu (ex.: 14:00 numa grade 13:40, 14:20): cabe se não bater com nada
   pedida?: string,
-): Promise<{ dia?: string; duracao_min?: number; livres?: string[]; aviso?: string; erro?: string; cabe?: boolean }> {
+): Promise<{ dia?: string; duracao_min?: number; livres?: string[]; aviso?: string; erro?: string; cabe?: boolean; motivo?: string }> {
   if (!DIA_RE.test(dia)) return { erro: 'Data inválida. Use AAAA-MM-DD.' };
   const dur = Math.max(5, Math.min(480, duracaoMin || cfg.duracao_min));
   const semana = new Date(`${dia}T12:00:00Z`).getUTCDay();
@@ -139,8 +139,10 @@ export async function horariosLivres(
 
   const iv = intervaloDe(cfg) * 60000;
   const vagas = vagasDe(cfg);
-  // a grade anda o tempo de um atendimento padrão mais o intervalo (9:00, 9:40, 10:20 com 30 + 10)
-  const passo = (cfg.duracao_min + intervaloDe(cfg)) * 60000;
+  // a grade anda de meia em meia hora (9:00, 9:30, 10:00), ou mais curto se o atendimento + intervalo for curto:
+  // horários redondos, como numa agenda de verdade (antes andava 40 em 40 com 30 + 10 e saía 8:40, 9:20)
+  const base = dur + intervaloDe(cfg);
+  const passo = (base >= 30 ? 30 : Math.max(5, Math.ceil(base / 5) * 5)) * 60000;
   const livres: string[] = [];
   for (const [abre, fecha] of faixas) {
     let t = localToUtc(dia, abre, cfg.fuso).getTime();
@@ -158,13 +160,26 @@ export async function horariosLivres(
     }
   }
   let cabe = false;
+  let motivo: string | undefined;
   if (pedida && HORA_RE.test(pedida)) {
     const t = localToUtc(dia, pedida.padStart(5, '0'), cfg.fuso).getTime();
     const fim = t + dur * 60000;
+    const faixaDoInicio = faixas.find(([abre, fecha]) => t >= localToUtc(dia, abre, cfg.fuso).getTime() && t < localToUtc(dia, fecha, cfg.fuso).getTime());
     const naFaixa = faixas.some(([abre, fecha]) => t >= localToUtc(dia, abre, cfg.fuso).getTime() && fim <= localToUtc(dia, fecha, cfg.fuso).getTime());
-    cabe = naFaixa && t >= minimo && quantosBatem(busy, t, fim, iv) < vagas;
+    const ocupado = quantosBatem(busy, t, fim, iv) >= vagas;
+    cabe = naFaixa && t >= minimo && !ocupado;
+    // o motivo certo, para o atendente não dizer "está ocupado" quando o problema é outro
+    if (!cabe) {
+      motivo = !faixaDoInicio
+        ? 'fora do horário de atendimento desse dia'
+        : !naFaixa
+          ? `não dá tempo: o atendimento leva ${dur} min e passaria das ${faixaDoInicio[1]}, quando fecha`
+          : t < minimo
+            ? `é antes da antecedência mínima para marcar (${cfg.antecedencia_horas} h)`
+            : 'já está ocupado nesse horário';
+    }
   }
-  return { dia, duracao_min: dur, livres, ...(pedida ? { cabe } : {}) };
+  return { dia, duracao_min: dur, livres, ...(pedida ? { cabe, ...(motivo ? { motivo } : {}) } : {}) };
 }
 
 export async function marcar(
@@ -219,9 +234,9 @@ export async function marcar(
   }
 
   const hora = input.hora.padStart(5, '0');
-  const { livres, cabe } = await horariosLivres(db, cfg, input.dia, input.duracao_min, undefined, hora);
+  const { livres, cabe, motivo } = await horariosLivres(db, cfg, input.dia, input.duracao_min, undefined, hora);
   if (!livres?.includes(hora) && !cabe) {
-    return { erro: 'Esse horário não está livre.', livres: livres ?? [] };
+    return { erro: `Esse horário não serve porque ${motivo ?? 'não está livre'}. Diga esse motivo à pessoa.`, livres: livres ?? [] };
   }
 
   const dur = Math.max(5, Math.min(480, input.duracao_min || cfg.duracao_min));
