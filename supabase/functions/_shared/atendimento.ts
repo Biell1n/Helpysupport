@@ -290,7 +290,7 @@ Nunca diga que um horário está livre ou ocupado sem consultar ver_horarios na 
   // conhecimento de ofício do ramo, escrito uma vez pelo modelo forte (ver dossie.ts)
   const dossie = String(a.meta?.dossie ?? '').trim();
   const blocoDossie = dossie
-    ? `MANUAL DO ESPECIALISTA — o que um profissional sênior deste ramo sabe. Use para perguntar, explicar e convencer como um sênior. Dados do negócio (preço, prazo, condição) vêm só da ficha, que manda sempre.
+    ? `MANUAL DO ESPECIALISTA — o que um profissional sênior deste ramo sabe. Use para perguntar, explicar e convencer como um sênior. Os exemplos mostram o jeito, não são roteiro: adapte ao caso, nunca copie. Dados do negócio (preço, prazo, condição) vêm só da ficha, que manda sempre.
 ${dossie}`
     : '';
 

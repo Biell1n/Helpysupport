@@ -69,7 +69,7 @@ export async function escreverDossie(
   const usage = emptyUsage();
   const res = await anthropic.messages.create({
     model: MODELS.builder,
-    max_tokens: 4000,
+    max_tokens: 5000,
     output_config: { effort: 'medium' },
     messages: [{
       role: 'user',
@@ -78,17 +78,20 @@ export async function escreverDossie(
         `Escreva o MANUAL DO ESPECIALISTA para um atendente de IA deste negócio: o conhecimento de ofício que só um profissional experiente tem, ` +
         `para ele atender como um sênior. Em português do Brasil, em tópicos curtos ("- "), nestas seções:\n` +
         roteiro.map((r, i) => `${i + 1}. ${r}`).join('\n') +
+        `\n${roteiro.length + 1}. EXEMPLOS: dois trechos curtos de conversa (Cliente: / Atendente:, 3 a 5 falas cada) mostrando um sênior conduzindo ` +
+        `as situações mais difíceis deste ramo (ex.: uma objeção forte; um cliente inseguro ou um aluno travado). Mostre o jeito, sem números nem ` +
+        `condições inventadas (onde o valor entraria, escreva "[valor da ficha]").` +
         `\n\nRegras: nada genérico que serviria para qualquer negócio; tudo específico deste ramo. Nenhum número, preço, prazo, ` +
         `desconto, condição ou política (nem de mercado): isso vem da ficha do negócio, que muda e manda sempre. Fale do ofício, ` +
-        `não deste negócio em particular. Sem introdução nem conclusão. No máximo 3500 caracteres, cobrindo todas as seções.\n\n<sobre_o_negocio>\n${ficha}\n</sobre_o_negocio>`,
+        `não deste negócio em particular. Sem introdução nem conclusão. No máximo 4200 caracteres, cobrindo todas as seções.\n\n<sobre_o_negocio>\n${ficha}\n</sobre_o_negocio>`,
     }],
   });
   addUsage(usage, res.usage);
   await logUsage(admin, a.owner_id, a.id ?? null, 'interno', MODELS.builder, usage).catch(() => {});
   let texto = textOf(res.content as Array<{ type: string; text?: string }>).trim();
   // passou do tamanho: corta na última linha inteira, nunca no meio de uma palavra
-  if (res.stop_reason === 'max_tokens' || texto.length > 4200) {
-    const ate = texto.slice(0, 4200);
+  if (res.stop_reason === 'max_tokens' || texto.length > 5200) {
+    const ate = texto.slice(0, 5200);
     texto = ate.slice(0, Math.max(ate.lastIndexOf('\n'), 0)) || ate;
   }
   return texto;
@@ -96,7 +99,7 @@ export async function escreverDossie(
 
 /** A chave que diz se o dossiê ainda vale: muda quando muda o ramo ou o tipo de negócio. */
 export const chaveDoDossie = (a: { business_model?: string | null; business_type?: string | null }) =>
-  `v2|${a.business_model ?? ''}|${String(a.business_type ?? '').trim().toLowerCase()}`; // v2: só ofício, sem dados da ficha
+  `v3|${a.business_model ?? ''}|${String(a.business_type ?? '').trim().toLowerCase()}`; // v3: só ofício, sem dados da ficha, com exemplos
 
 /**
  * Assistente publicado antes do dossiê existir: escreve em segundo plano, sem atrasar a conversa.
@@ -106,13 +109,14 @@ export function garantirDossie(a: { id: string; owner_id: string; business_model
   const meta = (a.meta ?? {}) as Record<string, unknown>;
   if (meta.dossie && meta.dossie_chave === chaveDoDossie(a)) return;
   const tentou = Date.parse(String(meta.dossie_tentado ?? ''));
-  if (tentou && Date.now() - tentou < 864e5) return;
+  // a espera de um dia vale para a mesma versão: manual de versão nova é escrito na hora
+  if (tentou && meta.dossie_tentado_chave === chaveDoDossie(a) && Date.now() - tentou < 864e5) return;
   const tarefa = (async () => {
     // marca antes, para duas conversas juntas não escreverem dois dossiês
     const { data: atual } = await admin.from('assistants').select('meta').eq('id', a.id).maybeSingle();
     const m = (atual?.meta ?? {}) as Record<string, unknown>;
     if (m.dossie && m.dossie_chave === chaveDoDossie(a)) return;
-    await admin.from('assistants').update({ meta: { ...m, dossie_tentado: new Date().toISOString() } }).eq('id', a.id);
+    await admin.from('assistants').update({ meta: { ...m, dossie_tentado: new Date().toISOString(), dossie_tentado_chave: chaveDoDossie(a) } }).eq('id', a.id);
     const dossie = await escreverDossie(a);
     if (!dossie) return;
     const { data: depois } = await admin.from('assistants').select('meta').eq('id', a.id).maybeSingle();
