@@ -1708,7 +1708,10 @@ async function chat(s: Session, userText: string, ctx: Ctx, anexos: Anexo[] = []
 
   // os avisos de desfazer entram como nota antes da próxima fala do dono: sem
   // isso a IA lê a conversa antiga e trata como feito o que foi desfeito
-  const recentes = s.messages.slice(-34);
+  // a janela da conversa anda em blocos de 16: o começo fica igual por várias mensagens e o cache acerta
+  // (uma janela que anda 2 a cada mensagem mudava o começo sempre, e tudo era gravado de novo)
+  const inicio = Math.max(0, s.messages.length - 34);
+  const recentes = s.messages.slice(inicio - (inicio % 16));
   const history: Anthropic.Beta.BetaMessageParam[] = [];
   let notas: string[] = [];
   const comNotas = (texto: string) => (notas.length ? `${notas.map((n) => `[O dono desfez mudanças no documento: ${n} O que foi combinado na conversa sobre isso não vale mais; o documento atual é a verdade.]`).join('\n')}\n\n${texto}` : texto);

@@ -8,7 +8,7 @@
 
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { logUsage } from './ai.ts';
-import { alertar, type Assistant, responder } from './atendimento.ts';
+import { alertar, type Assistant, responder, janelaAlinhada } from './atendimento.ts';
 import { profileOf, usoDoMes } from './db.ts';
 import { bloqueioAtivo } from './bloqueios.ts';
 import { limitePorConversa, planOf, trialExpirado } from './plans.ts';
@@ -181,9 +181,11 @@ export async function atenderNoCanal(
     return PASSOU_PARA_EQUIPE;
   }
 
-  const { data: hist } = await db.from('conversation_messages').select('role, content')
+  const { data: ultimas, count: totalMsgs } = await db.from('conversation_messages').select('role, content', { count: 'exact' })
     .eq('conversation_id', c.id).in('role', ['user', 'assistant', 'agent'])
-    .order('created_at', { ascending: false }).limit(24);
+    .order('created_at', { ascending: false }).limit(40);
+  // janela em blocos: o histórico continua saindo do cache nas conversas longas
+  const hist = janelaAlinhada((ultimas ?? []).slice().reverse(), totalMsgs ?? (ultimas ?? []).length, 24).reverse();
 
   const cfg = structuredClone((assistant as Assistant).config);
   if (!plan.chamadosAvancados) {
@@ -228,9 +230,11 @@ export async function retomarComRetorno(
   const plan = planOf(await profileOf(dono));
   const canal = c.canal_id ? ((await db.from('canais').select('*').eq('id', c.canal_id).maybeSingle()).data as Canal | null) : null;
 
-  const { data: hist } = await db.from('conversation_messages').select('role, content')
+  const { data: ultimas, count: totalMsgs } = await db.from('conversation_messages').select('role, content', { count: 'exact' })
     .eq('conversation_id', c.id).in('role', ['user', 'assistant', 'agent'])
-    .order('created_at', { ascending: false }).limit(24);
+    .order('created_at', { ascending: false }).limit(40);
+  // janela em blocos: o histórico continua saindo do cache nas conversas longas
+  const hist = janelaAlinhada((ultimas ?? []).slice().reverse(), totalMsgs ?? (ultimas ?? []).length, 24).reverse();
   const historico = [
     ...(hist ?? []).reverse(),
     { role: 'user', content: '[o cliente aguarda o retorno da equipe]' },
