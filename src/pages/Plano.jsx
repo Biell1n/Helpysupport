@@ -94,7 +94,7 @@ const LINHAS = [
   ['Venda inteligente (negocia como a sua equipe)', (p) => (p.vendaInteligente ? 'Sim' : null)],
   ['Tabelas de dados', (p) => p.tabelas],
   ['Chamados abertos', (p) => p.ticketsAbertos ?? 'Sem limite'],
-  ['Ajustes conversando com a IA', (p) => `${n(p.builderMsgs)} mensagens/mês`],
+  ['Criador com IA (monta e ajusta conversando)', (p) => (p.builderIA ? `${n(p.builderMsgs)} mensagens/mês` : null)],
 ];
 
 export default function Plano() {

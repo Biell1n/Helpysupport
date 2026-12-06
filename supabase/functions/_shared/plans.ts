@@ -37,7 +37,7 @@ export const PLANS: Record<PlanId, Plan> = {
     ticketsAbertos: 10, chamados: true, chamadosAvancados: true, integracoes: true, vendaInteligente: true, canaisMeta: 1, tabelas: 3, msgsPorAtendimento: 30, funcionarios: 2,
   },
   essencial: {
-    id: 'essencial', nome: 'Essencial', preco: 79, precoMensal: 97, assistentes: 1, builderIA: true, builderMsgs: 20, atendimentos: 200, mensagens: 1200,
+    id: 'essencial', nome: 'Essencial', preco: 79, precoMensal: 97, assistentes: 1, builderIA: false, builderMsgs: 0, atendimentos: 200, mensagens: 1200,
     ticketsAbertos: 20, chamados: true, chamadosAvancados: true, integracoes: false, vendaInteligente: false, canaisMeta: 1, tabelas: 3, msgsPorAtendimento: 30, funcionarios: 1,
   },
   profissional: {
