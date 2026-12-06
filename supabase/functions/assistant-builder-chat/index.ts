@@ -1754,7 +1754,8 @@ async function chat(s: Session, userText: string, ctx: Ctx, anexos: Anexo[] = []
 
   // instruções fixas em cache; o estado do documento muda a cada turno
   const system: Anthropic.Beta.BetaTextBlockParam[] = [
-    { type: 'text', text: STATIC_PROMPT, cache_control: { type: 'ephemeral' } },
+    // instruções fixas 1 hora no cache: o dono que para alguns minutos para pensar não paga a regravação
+    { type: 'text', text: STATIC_PROMPT, cache_control: { type: 'ephemeral', ttl: '1h' } },
   ];
   // o estado do documento muda a cada mensagem: vai no fim, depois do ponto de cache. Antes ficava no system,
   // antes da conversa, e a conversa inteira era gravada de novo no cache a cada mensagem (metade do custo do montador)

@@ -1323,7 +1323,8 @@ export async function responder(r: Rodada, historico: Array<{ role: string; cont
   const aprendido = ((aprendidos ?? []) as Array<{ pergunta: string; resposta: string }>).reverse()
     .map((x) => `- ${x.pergunta}: ${x.resposta}`);
   const system: Anthropic.TextBlockParam[] = [
-    { type: 'text', text: systemPrompt(a, tabelas, agenda, loja, rr.vendas.agendaPaga, anota), cache_control: { type: 'ephemeral' } },
+    // a parte fixa fica 1 hora no cache: cliente que responde depois de 5 minutos (comum no WhatsApp) não regrava tudo
+    { type: 'text', text: systemPrompt(a, tabelas, agenda, loja, rr.vendas.agendaPaga, anota), cache_control: { type: 'ephemeral', ttl: '1h' } },
     // muda só quando ele aprende algo novo: fica em cache junto com a ficha
     ...(aprendido.length
       ? [{
