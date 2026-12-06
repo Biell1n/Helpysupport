@@ -1,0 +1,109 @@
+// ============================================================
+// Dossiê do especialista: o que um profissional sênior do ramo sabe.
+//
+// O modelo forte escreve uma vez (ao publicar, ou na primeira conversa de um
+// assistente antigo) e o modelo barato lê em toda conversa, guardado no cache
+// do prompt (custa quase nada por mensagem). Os dados do negócio continuam
+// vindo só da ficha: o dossiê traz o conhecimento do ramo, não preços nem prazos.
+// ============================================================
+
+import { addUsage, anthropic, emptyUsage, logUsage, MODELS, textOf } from './ai.ts';
+import { admin } from './db.ts';
+import { describeConfig, normalizeConfig, type Schema } from './schema.ts';
+
+declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void } | undefined;
+
+const PAPEL: Record<string, string> = {
+  produto: 'vendedor sênior de loja deste ramo',
+  servico: 'consultor de vendas sênior deste ramo',
+  curso: 'consultor educacional sênior que vende cursos deste ramo',
+  assinatura: 'vendedor sênior de planos e assinaturas deste ramo',
+  agendamento: 'recepcionista sênior deste ramo, que conhece os procedimentos',
+  informativo: 'atendente sênior que domina este assunto',
+  educacional: 'professor sênior desta matéria e desta faixa de idade',
+  suporte: 'analista de suporte sênior deste produto ou serviço',
+};
+
+const ROTEIRO_VENDA = [
+  'Perguntas de diagnóstico que um profissional sênior faz antes de recomendar, e o que cada resposta muda.',
+  'O que o cliente deste ramo realmente quer e o que ele teme (o que não diz, mas pesa na decisão).',
+  'Objeções típicas deste ramo e como um sênior responde a cada uma, com o argumento que funciona.',
+  'Detalhes técnicos e termos do ramo que dão segurança ao cliente, explicados de um jeito simples.',
+  'Erros comuns de atendente neste ramo, que fazem perder a venda ou a confiança.',
+  'Sinais de que o cliente está pronto para fechar, e sinais de que ainda não está.',
+];
+
+const ROTEIRO_PROFESSOR = [
+  'Como pessoas desta idade e desta série aprendem melhor esta matéria (linguagem, exemplos, ritmo).',
+  'Os erros e confusões mais comuns dos alunos nesta matéria, e a pista certa para cada um.',
+  'Analogias e exemplos concretos do dia a dia que funcionam para estes conteúdos.',
+  'Como conferir se o aluno entendeu de verdade, sem só perguntar "entendeu?".',
+  'Como manter a motivação de quem trava ou desanima nesta idade.',
+];
+
+const ROTEIRO_SUPORTE = [
+  'Os problemas mais comuns deste tipo de produto ou serviço e a causa mais provável de cada um.',
+  'A ordem de diagnóstico de um analista sênior (do mais simples e mais provável para o mais raro).',
+  'Perguntas que separam rápido um problema do outro.',
+  'Como acalmar o cliente frustrado deste ramo e o que nunca dizer.',
+  'Quando o caso precisa de uma pessoa da equipe.',
+];
+
+/** Escreve o dossiê do ramo para este assistente. Devolve o texto (até ~3000 caracteres). */
+export async function escreverDossie(
+  a: { owner_id: string; id?: string | null; business_model?: string | null; business_type?: string | null; schema?: Schema | null; config?: unknown },
+): Promise<string> {
+  const modelo = a.business_model || a.schema?.business_model || 'servico';
+  const ramo = String(a.business_type ?? '').trim() || 'o ramo descrito na ficha';
+  const roteiro = modelo === 'educacional' ? ROTEIRO_PROFESSOR : modelo === 'suporte' ? ROTEIRO_SUPORTE : ROTEIRO_VENDA;
+  const ficha = a.schema ? describeConfig(a.schema, normalizeConfig(a.config)).slice(0, 12000) : '';
+  const usage = emptyUsage();
+  const res = await anthropic.messages.create({
+    model: MODELS.builder,
+    max_tokens: 3000,
+    output_config: { effort: 'medium' },
+    messages: [{
+      role: 'user',
+      content:
+        `Você é um ${PAPEL[modelo] ?? PAPEL.servico} com 15 anos de experiência no Brasil, no ramo: ${ramo}.\n` +
+        `Escreva o MANUAL DO ESPECIALISTA para um atendente de IA deste negócio: o conhecimento de ofício que só um profissional experiente tem, ` +
+        `para ele atender como um sênior. Em português do Brasil, em tópicos curtos ("- "), nestas seções:\n` +
+        roteiro.map((r, i) => `${i + 1}. ${r}`).join('\n') +
+        `\n\nRegras: nada genérico que serviria para qualquer negócio; tudo específico deste ramo. Não escreva dados deste negócio ` +
+        `(preço, prazo, endereço, condição, política): esses vêm da ficha e mandam sempre. Nunca contradiga a ficha abaixo. ` +
+        `Sem introdução nem conclusão. No máximo 2800 caracteres.\n\n<ficha_do_negocio>\n${ficha}\n</ficha_do_negocio>`,
+    }],
+  });
+  addUsage(usage, res.usage);
+  await logUsage(admin, a.owner_id, a.id ?? null, 'interno', MODELS.builder, usage).catch(() => {});
+  let texto = textOf(res.content as Array<{ type: string; text?: string }>).trim();
+  if (res.stop_reason === 'max_tokens') texto = texto.slice(0, Math.max(texto.lastIndexOf('\n'), 0)) || texto;
+  return texto.slice(0, 3200);
+}
+
+/** A chave que diz se o dossiê ainda vale: muda quando muda o ramo ou o tipo de negócio. */
+export const chaveDoDossie = (a: { business_model?: string | null; business_type?: string | null }) =>
+  `${a.business_model ?? ''}|${String(a.business_type ?? '').trim().toLowerCase()}`;
+
+/**
+ * Assistente publicado antes do dossiê existir: escreve em segundo plano, sem atrasar a conversa.
+ * A próxima conversa já sai com ele. Tenta no máximo uma vez por dia.
+ */
+export function garantirDossie(a: { id: string; owner_id: string; business_model?: string | null; business_type?: string | null; schema?: Schema | null; config?: unknown; meta?: Record<string, unknown> | null }) {
+  const meta = (a.meta ?? {}) as Record<string, unknown>;
+  if (meta.dossie && meta.dossie_chave === chaveDoDossie(a)) return;
+  const tentou = Date.parse(String(meta.dossie_tentado ?? ''));
+  if (tentou && Date.now() - tentou < 864e5) return;
+  const tarefa = (async () => {
+    // marca antes, para duas conversas juntas não escreverem dois dossiês
+    const { data: atual } = await admin.from('assistants').select('meta').eq('id', a.id).maybeSingle();
+    const m = (atual?.meta ?? {}) as Record<string, unknown>;
+    if (m.dossie && m.dossie_chave === chaveDoDossie(a)) return;
+    await admin.from('assistants').update({ meta: { ...m, dossie_tentado: new Date().toISOString() } }).eq('id', a.id);
+    const dossie = await escreverDossie(a);
+    if (!dossie) return;
+    const { data: depois } = await admin.from('assistants').select('meta').eq('id', a.id).maybeSingle();
+    await admin.from('assistants').update({ meta: { ...(depois?.meta ?? {}), dossie, dossie_chave: chaveDoDossie(a) } }).eq('id', a.id);
+  })().catch((e) => console.error('[dossie]', (e as Error).message));
+  if (typeof EdgeRuntime !== 'undefined') EdgeRuntime.waitUntil(tarefa);
+}
