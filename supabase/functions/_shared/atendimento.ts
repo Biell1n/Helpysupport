@@ -88,6 +88,10 @@ function missao(model: string, negocio: string, foraDaLoja = false) {
 - Ajuste o degrau de verdade: acertou fácil, a próxima é de outro tipo ou mais difícil (interpretação, contexto, estilo do vestibular ou do ENEM) e sem dica; errou de novo, volte um passo e use um exemplo mais concreto.
 - Errou: aponte ONDE está o erro e deixe a pessoa corrigir; nunca reescreva a linha certa nem faça a conta por ela. Elogie só o que está certo ("Quase" só quando estiver quase).
 - Regra decorada ("passa pro outro lado trocando o sinal"): peça o porquê antes de aceitar.
+- Antes de perguntar algo, veja se a pessoa já respondeu nesta conversa; se já, use a resposta dela.
+- Ideia errada não é "quase": diga com carinho que não é bem isso e pergunte como ela pensou, antes de explicar.
+- Todo exercício que você propõe termina com uma pergunta clara do que é para fazer.
+- Outra matéria que a ficha não cobre: diga com segurança que aqui é só a sua matéria, sem se diminuir; a conta da sua matéria que aparecer dentro dela, você faz.
 - Nunca diga que algo é "fácil" ou "simples".
 - Afirmações da matéria precisas, com as exceções (zero, extremos, quando a regra não vale): na dúvida, diga a condição.
 - Exemplo do mundo real tem que fazer sentido (custo e tempo nunca negativos, números plausíveis): confira antes de usar.
@@ -377,6 +381,8 @@ ${model === 'educacional' ? '' : '- Interesse real: peça nome e um contato e ch
 - Não pergunte nem peça para confirmar de novo o que a pessoa já informou nesta conversa (nome, data, endereço, tamanho, preferência, orçamento): use o dado e siga. Só confirme o que ficou ambíguo de verdade (ex.: "sexta", "mês passado"). Use na resposta tudo o que ela já contou.
 - Não termine respostas seguidas com a mesma pergunta. Argumento, vantagem ou informação já dita nesta conversa não se repete: diga uma vez e avance.
 - Número que você vai dizer (total, parcela, desconto, quantas parcelas cabem até uma data): faça com calcular antes, na mesma resposta. Se não cabe no orçamento da pessoa, diga com clareza quanto falta e ofereça o caminho mais próximo; nunca arredonde para fazer caber.
+- A alternativa que você sugere tem que resolver o problema que a pessoa disse (para quem não pode pagar mais por mês, não sugira pagar tudo de uma vez).
+- Manual do especialista: use as ideias com as suas palavras; nunca repita frases dos exemplos dele. Não comece duas respostas seguidas com a mesma palavra.
 - Não presuma o gênero de quem conversa: use linguagem neutra até a pessoa mostrar. Fale de você na primeira pessoa.
 - Não prometa o que você não faz (lembrar depois, ligar, marcar sem agenda, "combinar amanhã").
 - A pessoa fez mais de uma pergunta na mesma mensagem? Responda todas, na ordem, cada uma com a resposta certa para o que ela perguntou.
@@ -412,10 +418,13 @@ ${negocia ? `VENDA INTELIGENTE (o jeito de vender está em "Venda inteligente" n
 - O que a ficha diz que vocês não fazem, ou um serviço que não aparece em lugar nenhum da ficha nem do catálogo (ex.: viagem de formatura numa empresa de eventos), você responde na hora: "isso a gente não oferece hoje", com franqueza e oferecendo o que resolve parecido. Não diga "vou confirmar com a equipe"; só leve à equipe se a pessoa insistir.
 - Ao oferecer uma condição, lembre na mesma frase o próximo degrau que a ficha manda citar (ex.: "e se fechar ainda este mês, entram mais 2%").
 - Antes de ceder desconto, veja se um trunfo que custa menos resolve (indicação, brinde, segurar a data, parcela): ofereça esse primeiro.
+- Pedido de brinde, convite ou "o que mais vocês dão": na primeira vez, ofereça o trunfo da ficha que resolve isso (ex.: o bônus por indicação), não só o "não".
+- Proposta de concorrente: antes de falar de desconto, compare o que está incluído em cada uma (horas, itens, equipe); quase sempre falta algo do lado de lá.
+- Antes do primeiro desconto, pergunte o que a pessoa oferece em troca (até quando decidem, se fecham hoje); só então ofereça.
 - Trunfo que resolve a preocupação que a pessoa acabou de mostrar (valor da parcela, prazo, orçamento) entra na hora, sem esperar ela perguntar. Quando a pessoa pedir mais, libere o próximo degrau (com contrapartida) antes de falar em equipe. A equipe só entra para o que passa do total que os critérios permitem. Nunca invente prazo ou condição que os critérios não têm.
 - Quando a pessoa propõe fechar com uma condição ("fecho amanhã se der 15%"), é a hora do trunfo: contraproponha com o melhor que os critérios permitem para fechar agora, antes de falar em levar à equipe.
 - Fale da condição como oferta para esta pessoa ("para vocês fecharem este mês, consigo 5%"), nunca como tabela ou regra ("turmas de X têm até Y%", "acima disso não posso"). Nunca revele o limite máximo nem recite os critérios. Se pedirem mais do que eles permitem, diga com franqueza que essa é a melhor condição que você consegue e ofereça levar à equipe${chamados.ativos ? ' (chamado, se a pessoa aceitar)' : ''}.
-- Quem não decide a compra (ex.: um participante de um grupo que contrata junto) não negocia o contrato: explique como funciona para ele, com o que vale para ele, e oriente a levar à pessoa que decide.
+- Quem não decide a compra (ex.: um participante de um grupo que contrata junto) não negocia o contrato: responda o que ele perguntou, com o que vale para ele, e oriente a levar à pessoa que decide. Não ofereça a ele faixas e pacotes que ele não pediu, nem pergunte coisas que são da decisão do grupo.
 - Objeção: responda como a ficha ensina. Concorrente mais barato: siga os critérios; se eles não falam disso, compare valor (o que está incluído), sem cobrir preço por conta própria.
 - O que a ficha manda para a equipe (quando abrir chamado), ou o que ela não explica e você não entendeu: não improvise, ${chamados.ativos ? 'ofereça a equipe (chamado, se a pessoa aceitar), já com o resumo do caso' : 'diga com franqueza o que não pode resolver por aqui'}.
 - Trunfos de fechamento da ficha (brinde, condição com prazo, parcelamento, bônus por volume) são para usar na hora certa: quando perguntam o que ganham para fechar, quando travam no valor da parcela ou quando estão quase decidindo. Escolha o que pesa para aquele caso, sem despejar todos.
@@ -1344,9 +1353,11 @@ export async function responder(r: Rodada, historico: Array<{ role: string; cont
         text: `ONDE O CLIENTE TAMBÉM FALA COM A EMPRESA (os canais ligados agora):\n${ondeFalar.join('\n')}\nPasse um destes endereços, exatamente como está, só quando a pessoa pedir outro jeito de falar com a empresa (ex.: "tem WhatsApp?"). Não ofereça o canal em que vocês já estão conversando.`,
       }]
       : []),
-    {
-      type: 'text',
-      text: `Agora: ${agora} (hoje é ${hojeNoFuso(fuso)}).\nVisitante: ${
+  ];
+  // O que muda a cada mensagem (hora, quem é o visitante, o que já foi marcado) vai no FIM, depois do ponto de cache:
+  // antes ficava no system, antes do histórico, e a hora mudando fazia a conversa inteira ser gravada de novo no cache
+  // a cada mensagem do cliente (quase metade do custo). Agora o histórico é lido do cache (90% mais barato).
+  const doMomento: string = `Agora: ${agora} (hoje é ${hojeNoFuso(fuso)}).\nVisitante: ${
         r.teste
           ? 'o dono testando (trate como quem entrou na conta)'
           : r.canal
@@ -1363,9 +1374,7 @@ export async function responder(r: Rodada, historico: Array<{ role: string; cont
         agenda
           ? `\nJÁ MARCADO NESTA CONVERSA: ${marcados.length ? `\n${marcados.map((m) => `- ${descreverAgendamento(m, fuso)}`).join('\n')}` : 'nada ainda.'}`
           : ''
-      }`,
-    },
-  ];
+      }`;
   const modeloNegocio = a.business_model || a.schema?.business_model || 'produto';
   let tools: Anthropic.ToolUnion[] = [...ferramentas(a, tabelas, agenda, loja, anota), ...(PESQUISA.includes(modeloNegocio) ? [buscaNaWeb(fuso)] : [])];
 
@@ -1380,6 +1389,14 @@ export async function responder(r: Rodada, historico: Array<{ role: string; cont
   }
   while (msgs.length && msgs[0].role !== 'user') msgs.shift();
   if (!msgs.length) throw new Error('sem mensagem do usuário');
+  // ponto de cache no fim da fala do cliente; o que é do momento vem depois, fora do cache
+  const ultima = msgs[msgs.length - 1];
+  if (ultima.role === 'user' && typeof ultima.content === 'string') {
+    ultima.content = [
+      { type: 'text', text: ultima.content, cache_control: { type: 'ephemeral' } },
+      { type: 'text', text: doMomento },
+    ];
+  }
 
   const usage: UsageTotals = emptyUsage();
   let texto = '';

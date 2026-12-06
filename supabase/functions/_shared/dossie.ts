@@ -83,6 +83,7 @@ export async function escreverDossie(
         `condições inventadas (onde o valor entraria, escreva "[valor da ficha]").` +
         `\n\nRegras: nada genérico que serviria para qualquer negócio; tudo específico deste ramo. Nenhum número, preço, prazo, ` +
         `desconto, condição ou política (nem de mercado): isso vem da ficha do negócio, que muda e manda sempre. Fale do ofício, ` +
+        `nunca sugira tirar itens, mudar pacote ou condição (isso é decisão da ficha), ` +
         `não deste negócio em particular. Sem introdução nem conclusão. No máximo 4200 caracteres, cobrindo todas as seções.\n\n<sobre_o_negocio>\n${ficha}\n</sobre_o_negocio>`,
     }],
   });

@@ -1732,9 +1732,9 @@ async function chat(s: Session, userText: string, ctx: Ctx, anexos: Anexo[] = []
     role: 'user',
     content: [
       ...preparados.map((p) => p.bloco),
-      { type: 'text', text: comNotas(userText) },
-      // ponto de cache: nas rodadas seguintes desta resposta, tudo até aqui sai por 10%
-      { type: 'text', text: goalNote(s, goal), cache_control: { type: 'ephemeral' } },
+      // ponto de cache na fala do dono: na próxima mensagem, toda a conversa até aqui sai do cache (10% do preço)
+      { type: 'text', text: comNotas(userText), cache_control: { type: 'ephemeral' } },
+      { type: 'text', text: goalNote(s, goal) },
     ],
   });
 
@@ -1752,9 +1752,13 @@ async function chat(s: Session, userText: string, ctx: Ctx, anexos: Anexo[] = []
   // instruções fixas em cache; o estado do documento muda a cada turno
   const system: Anthropic.Beta.BetaTextBlockParam[] = [
     { type: 'text', text: STATIC_PROMPT, cache_control: { type: 'ephemeral' } },
-    { type: 'text', text: docState(s) },
-    { type: 'text', text: `CARTEIRA DESTA CONTA: ${carteiraDaConta}` },
   ];
+  // o estado do documento muda a cada mensagem: vai no fim, depois do ponto de cache. Antes ficava no system,
+  // antes da conversa, e a conversa inteira era gravada de novo no cache a cada mensagem (metade do custo do montador)
+  (history[history.length - 1].content as Anthropic.Beta.BetaContentBlockParam[]).push({
+    type: 'text',
+    text: `[nota do sistema, não é fala do dono]\n${docState(s)}\n\nCARTEIRA DESTA CONTA: ${carteiraDaConta}`,
+  });
   const usesFallback = /claude-(sonnet|opus)-5-5/.test(model);
 
   // nota do sistema no fim do último turno da pessoa (a conversa precisa alternar papéis)
@@ -1772,6 +1776,8 @@ async function chat(s: Session, userText: string, ctx: Ctx, anexos: Anexo[] = []
     const res = await anthropic.beta.messages.create({
       model,
       max_tokens: 8000,
+      // as rodadas de ferramentas desta mesma resposta também saem do cache
+      cache_control: { type: 'ephemeral' },
       system,
       // a pesquisa só fica disponível enquanto sobrar busca nesta mensagem
       tools: buscas < MAX_BUSCAS ? [...TOOLS, { ...PESQUISA_BUILDER, max_uses: MAX_BUSCAS - buscas }] : historicoTemBusca(history) ? [...TOOLS, { ...PESQUISA_BUILDER, max_uses: 1 }] : TOOLS,
