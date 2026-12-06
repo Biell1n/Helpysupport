@@ -158,7 +158,7 @@ export const GUIAS = {
         titulo: 'Ligue os avisos no app',
         itens: [
           <>Na mesma página do Instagram no app, em <b>Configurar webhooks</b>, cole a <b>URL de callback</b> e o <b>Verificar token</b> que o Helpy mostra em <b>Canais → Configurar</b> e clique em <b>Verificar e salvar</b>.</>,
-          <>Assine o campo <b>messages</b>.</>,
+          <>Assine o campo <b>messages</b>. Depois volte aqui e clique em <b>Testar conexão</b>. Se o canal mostrar um aviso, ele explica o que falta.</>,
         ],
       },
       {

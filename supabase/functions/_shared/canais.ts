@@ -18,6 +18,7 @@ export interface Canal {
   nome: string | null;
   externo_id: string;
   config: Record<string, string>;
+  erro?: string | null;
 }
 
 const GRAPH = 'https://graph.facebook.com/v21.0';
@@ -34,6 +35,8 @@ export const NOMES: Record<TipoCanal, string> = { whatsapp: 'WhatsApp', instagra
 export interface Segredo {
   token: string;
   app_secret?: string;
+  /** a chave anterior, guardada ao trocar: a Meta não deixa claro qual das duas chaves do app do Instagram assina os avisos */
+  app_secret_antigo?: string;
   /** WhatsApp: PIN da verificação em duas etapas com que o Helpy registrou o número na API */
   pin?: string;
   /** Discord (bot do Helpy): webhook do canal dos tickets, para a equipe aparecer com o próprio nome */
@@ -112,6 +115,10 @@ function travaOCanal(status: number, corpo: string, texto: string): boolean {
   if ([368, 131031, 131042, 130497, 131030, 133010, 133005].includes(code)) return true;
   return discord === 50013 || discord === 50001;
 }
+
+/** Aviso no canal quando chegam mensagens com uma assinatura que não confere com a chave salva. */
+export const ASSINATURA_NAO_CONFERE =
+  'As mensagens estão chegando, mas a assinatura da Meta não confere com a chave secreta salva, então o Helpy não responde. Em Configurar → Trocar token, cole o token de novo e a outra chave secreta do app da Meta (Instagram: a "Chave secreta do app" que fica em Configurações do app → Básico; WhatsApp: a mesma de Configurações do app → Básico). O Helpy passa a aceitar as duas.';
 
 /** Texto da Meta quando a conta nova do WhatsApp Business ainda está em análise: o canal fica "aguardando", não "com erro". */
 export const ESPERA_META = 'A Meta ainda está analisando a sua conta do WhatsApp Business. Costuma levar de algumas horas a 2 dias. Quando ela aprovar, o número começa a responder sozinho (o Helpy confere a cada 30 minutos).';

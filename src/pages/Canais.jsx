@@ -363,11 +363,12 @@ function TrocarToken({ canal, onPronto }) {
       <label className="field">
         <span className="label">Token de acesso novo</span>
         <input className="input mono" type="password" autoComplete="new-password" data-1p-ignore data-lpignore="true" required value={f.token} onChange={(e) => setF((x) => ({ ...x, token: e.target.value }))} />
-        {canal.tipo !== 'discord' && <span className="hint">Use o do usuário do sistema, com validade "Nunca" (passo 3 do tutorial).</span>}
+        {canal.tipo === 'whatsapp' && <span className="hint">Use o do usuário do sistema, com validade "Nunca" (passo 3 do tutorial).</span>}
+        {canal.tipo === 'instagram' && <span className="hint">No app da Meta, em Gerar tokens de acesso, clique em Gerar token ao lado da conta. Depois o Helpy renova sozinho.</span>}
       </label>
       {canal.tipo !== 'discord' && (
         <label className="field">
-          <span className="label">Chave secreta do app <span className="faint">(só se mudou)</span></span>
+          <span className="label">Chave secreta do app <span className="faint">(só se mudou ou se o canal pedir)</span></span>
           <input className="input mono" type="password" autoComplete="new-password" data-1p-ignore data-lpignore="true" value={f.app_secret} onChange={(e) => setF((x) => ({ ...x, app_secret: e.target.value }))} />
         </label>
       )}

@@ -379,14 +379,18 @@ Deno.serve(async (req) => {
       }
       if (dados.externo_id !== canal.externo_id) throw new UserError('Este token é de outra conta. Use o token da mesma conta conectada.');
       const antigo = await segredoDo(admin, canal.id).catch(() => null);
-      await guardarSegredo(admin, canal.id, { ...(antigo ?? {}), token, ...(appSecret ? { app_secret: appSecret } : {}) });
+      // chave nova diferente: a anterior continua valendo também (a Meta não deixa claro qual das duas assina os avisos)
+      const chaves = appSecret
+        ? { app_secret: appSecret, ...(antigo?.app_secret && antigo.app_secret !== appSecret ? { app_secret_antigo: antigo.app_secret } : {}) }
+        : {};
+      await guardarSegredo(admin, canal.id, { ...(antigo ?? {}), token, ...chaves });
       await admin.from('canais').update({
         status: 'ativo', erro: null, nome: dados.nome.slice(0, 120),
         ...(canal.tipo === 'instagram' ? { config: { ...(canal.config ?? {}), token_renovado_em: new Date().toISOString() } } : {}),
       }).eq('id', canal.id);
       if (canal.tipo === 'whatsapp') {
         const pin = antigo?.pin ?? String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000));
-        if (!antigo?.pin) await guardarSegredo(admin, canal.id, { ...(antigo ?? {}), token, ...(appSecret ? { app_secret: appSecret } : {}), pin });
+        if (!antigo?.pin) await guardarSegredo(admin, canal.id, { ...(antigo ?? {}), token, ...chaves, pin });
         await ativarEGravar(admin, { ...canal, status: 'ativo' }, token, pin);
       }
       if (canal.tipo !== 'discord') {

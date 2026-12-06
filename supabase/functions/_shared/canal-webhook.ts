@@ -18,6 +18,7 @@
 
 import { admin } from './db.ts';
 import {
+  ASSINATURA_NAO_CONFERE,
   assinaturaDiscordOk,
   assinaturaMetaOk,
   type Canal,
@@ -269,7 +270,18 @@ async function meta(req: Request): Promise<Response> {
   const valeCanal = new Map<string, boolean>();
   for (const c of new Set(recebidas.map((r) => r.canal.id))) {
     const s = await segredoDo(admin, c).catch(() => null);
-    valeCanal.set(c, s?.app_secret ? await assinaturaMetaOk(bruto, cabecalho, [s.app_secret]) : globalOk);
+    const chaves = [s?.app_secret, s?.app_secret_antigo].filter((x): x is string => !!x);
+    valeCanal.set(c, chaves.length ? await assinaturaMetaOk(bruto, cabecalho, chaves) : globalOk);
+  }
+  // o dono precisa saber quando a chave não confere (senão o canal parece certo e ninguém recebe resposta);
+  // e o aviso some sozinho quando volta a conferir
+  for (const canal of new Map(recebidas.map((r) => [r.canal.id, r.canal])).values()) {
+    const vale = valeCanal.get(canal.id);
+    if (!vale && canal.erro !== ASSINATURA_NAO_CONFERE && cabecalho) {
+      await admin.from('canais').update({ erro: ASSINATURA_NAO_CONFERE }).eq('id', canal.id);
+    } else if (vale && canal.erro === ASSINATURA_NAO_CONFERE) {
+      await admin.from('canais').update({ erro: null }).eq('id', canal.id);
+    }
   }
   const validas = recebidas.filter((r) => valeCanal.get(r.canal.id));
   if (!validas.length) {
