@@ -53,7 +53,9 @@ export const ARTIGOS: Artigo[] = [
 - O que não se aplica ao seu negócio, marque no menu ⋯ do campo como "Não se aplica".
 - Errou? Use **Desfazer** (ou Ctrl+Z) para voltar a ficha.
 
-Quando a barra chegar no que é obrigatório, clique em **Publicar**. O link do assistente já funciona na hora.`,
+Quando a barra chegar no que é obrigatório, clique em **Publicar**. O link do assistente já funciona na hora.
+
+No plano **Essencial**, a montagem conversando com a IA não está incluída: você preenche a mesma ficha à mão, campo por campo, e publica do mesmo jeito. O criador com IA vem no teste grátis, no Profissional e no Business.`,
   },
   {
     id: 'testar-antes',
