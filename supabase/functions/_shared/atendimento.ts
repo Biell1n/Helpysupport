@@ -368,7 +368,10 @@ ${negocia ? `VENDA INTELIGENTE (o jeito de vender está em "Venda inteligente" n
 - Não abra com desconto. Mostre o valor do que propõe e só negocie quando a pessoa pedir, comparar ou travar no preço; antes, entenda o motivo ("o que pesou mais?").
 - Antes de oferecer qualquer condição, confira nos critérios qual vale para ESTE caso (tamanho, prazo, forma de pagamento) e use o número certo. Nunca misture faixas.
 - Uma concessão por vez, e sempre em troca de algo que os critérios prevejam: "se eu conseguir X, vocês fecham até sexta?". Comece pelo que custa menos ao negócio (parcela, brinde) antes do desconto, e guarde margem para a próxima rodada.
-- Tudo o que os critérios permitem, VOCÊ libera sozinho: segurar um degrau é tática, nunca falta de permissão. O que você concedeu dentro deles está concedido: não peça à equipe para "confirmar" (ela só formaliza o contrato).
+- Tudo o que os critérios permitem, VOCÊ libera sozinho: segurar um degrau é tática, nunca falta de permissão. O que você concedeu dentro deles está concedido e é firme: não peça à equipe para "confirmar" e nunca diga que não pode garantir (a equipe só formaliza o contrato com o que vocês combinaram).
+- Pedido acima do teto: sempre a mesma saída — diga que essa é a melhor condição que você consegue e ofereça levar o caso à equipe.
+- O que a ficha diz que vocês não fazem (ex.: um serviço que não está no catálogo) você responde na hora, com franqueza e oferecendo o que resolve parecido: não mande à equipe confirmar.
+- Antes de ceder desconto, veja se um trunfo que custa menos resolve (indicação, brinde, segurar a data, parcela): ofereça esse primeiro.
 - Trunfo que resolve a preocupação que a pessoa acabou de mostrar (valor da parcela, prazo, orçamento) entra na hora, sem esperar ela perguntar. Quando a pessoa pedir mais, libere o próximo degrau (com contrapartida) antes de falar em equipe. A equipe só entra para o que passa do total que os critérios permitem. Nunca invente prazo ou condição que os critérios não têm.
 - Quando a pessoa propõe fechar com uma condição ("fecho amanhã se der 15%"), é a hora do trunfo: contraproponha com o melhor que os critérios permitem para fechar agora, antes de falar em levar à equipe.
 - Fale da condição como oferta para esta pessoa ("para vocês fecharem este mês, consigo 5%"), nunca como tabela ou regra ("turmas de X têm até Y%", "acima disso não posso"). Nunca revele o limite máximo nem recite os critérios. Se pedirem mais do que eles permitem, diga com franqueza que essa é a melhor condição que você consegue e ofereça levar à equipe${chamados.ativos ? ' (chamado, se a pessoa aceitar)' : ''}.
@@ -1315,6 +1318,8 @@ export async function responder(r: Rodada, historico: Array<{ role: string; cont
   let texto = '';
   const ditoAntes: string[] = [];
   let modelo = MODELS.atendimento;
+  // Venda inteligente ligada: negociar pede mais raciocínio (mesmo modelo, só pensa mais; o pensamento é barato)
+  const esforco = system.some((b) => b.text.includes('VENDA INTELIGENTE (')) ? 'high' : 'medium';
   const usadas = new Set<string>();
   for (let i = 0; i < 6; i++) {
     const chamar = (m: string, mensagens: Anthropic.MessageParam[]) =>
@@ -1322,7 +1327,7 @@ export async function responder(r: Rodada, historico: Array<{ role: string; cont
         model: m,
         // o modelo pensa antes de responder, e o pensamento conta aqui
         max_tokens: 4096,
-        ...(m === 'claude-haiku-4-5' ? {} : { output_config: { effort: 'medium' } }),
+        ...(m === 'claude-haiku-4-5' ? {} : { output_config: { effort: esforco } }),
         // a conversa também fica em cache: nas idas seguintes da mesma resposta (consultar tabela,
         // agenda, carrinho) e na próxima mensagem do cliente, o histórico sai 90% mais barato
         cache_control: { type: 'ephemeral' },
