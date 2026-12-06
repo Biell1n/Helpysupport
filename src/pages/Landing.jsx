@@ -451,7 +451,7 @@ const TELAS = [
 ].map(([f, alt]) => ({ src: `/img/telas/${f}.jpg`, alt }));
 
 const FAQ = [
-  ['Preciso saber programar?', 'Não. Você conversa, revisa o documento e publica um link. Dá para colocar na bio, no site ou mandar pelo WhatsApp.'],
+  ['Preciso saber programar?', 'Não. Você conta como o negócio funciona (conversando com o criador com IA ou preenchendo a ficha), revisa e publica um link. Dá para colocar na bio, no site ou mandar pelo WhatsApp.'],
   ['O que conta como atendimento?', 'Uma conversa de um cliente com o seu assistente, do começo ao fim. Cada plano tem uma cota de atendimentos e um total de mensagens de clientes no mês, que folga para conversas de todos os tamanhos.'],
   ['E quando a cota acaba?', 'O assistente não some: as conversas passam a virar recados e chamados para a sua equipe até a cota renovar, e você recebe um aviso no painel antes de chegar lá.'],
   ['Consigo ligar no meu sistema?', 'Sim. Ele lê planilhas do Excel (inclusive no OneDrive e no SharePoint), Google Planilhas, bancos PostgreSQL, MySQL e SQL Server direto, e sistemas com API REST, como SAP e TOTVS Protheus. Sempre só leitura, e só com a sua autorização.'],
