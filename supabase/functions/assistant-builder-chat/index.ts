@@ -268,6 +268,7 @@ async function planInfo(ownerId: string) {
       id: plan.id,
       nome: plan.nome,
       builderIA: plan.builderIA && !trialExpirado(profile),
+      vendaInteligente: plan.vendaInteligente,
       builderRestantes: Math.max(0, plan.builderMsgs - (count ?? 0)),
       expirado: trialExpirado(profile),
     },
@@ -742,7 +743,7 @@ const TOOLS: Anthropic.Beta.BetaTool[] = [
 
 const HORA_OK = /^([01]?\d|2[0-3]):[0-5]\d$/;
 
-type Ctx = { s: Session; userId: string; touched: Set<string>; maxTabelas: number };
+type Ctx = { s: Session; userId: string; touched: Set<string>; maxTabelas: number; vendaInteligente?: boolean };
 
 async function runTool(ctx: Ctx, name: string, input: Record<string, unknown>): Promise<Record<string, unknown>> {
   const { s, touched } = ctx;
@@ -991,6 +992,7 @@ async function runTool(ctx: Ctx, name: string, input: Record<string, unknown>): 
     case 'venda_inteligente': {
       const ligar = input.ligar !== false;
       if (ligar && !VENDE.includes(s.meta.business_model as Modelo)) return { erro: 'A Venda inteligente é para quem vende. Defina o negócio primeiro.' };
+      if (ligar && ctx.vendaInteligente === false) return { erro: 'A Venda inteligente faz parte do plano Profissional em diante. Não ligue; se fizer sentido, conte ao dono em uma frase que ela existe no Profissional.' };
       s.meta.venda_inteligente = ligar;
       if (ligar) {
         // sob medida para o ramo: os campos base na língua dele e as perguntas que só esse ramo tem
@@ -1763,7 +1765,7 @@ async function chat(s: Session, userText: string, ctx: Ctx, anexos: Anexo[] = []
   // antes da conversa, e a conversa inteira era gravada de novo no cache a cada mensagem (metade do custo do montador)
   (history[history.length - 1].content as Anthropic.Beta.BetaContentBlockParam[]).push({
     type: 'text',
-    text: `[nota do sistema, não é fala do dono]\n${docState(s)}\n\nCARTEIRA DESTA CONTA: ${carteiraDaConta}`,
+    text: `[nota do sistema, não é fala do dono]\n${docState(s)}\n\nCARTEIRA DESTA CONTA: ${carteiraDaConta}${ctx.vendaInteligente === false ? '\nVENDA INTELIGENTE: não está no plano desta conta (é do Profissional em diante). Não ofereça ligar; se o negócio vende negociando, comente uma vez, em uma frase, que ela existe no plano Profissional.' : ''}`,
   });
   const usesFallback = /claude-(sonnet|opus)-5-5/.test(model);
 
@@ -1963,7 +1965,7 @@ Deno.serve(async (req) => {
 
       const s = await loadSession(user.id, assistantId);
       const before = JSON.stringify(s.config);
-      const { reply, usage, usageMateriais, model } = await chat(s, text, { s, userId: user.id, touched: new Set(), maxTabelas: plan.tabelas }, anexos);
+      const { reply, usage, usageMateriais, model } = await chat(s, text, { s, userId: user.id, touched: new Set(), maxTabelas: plan.tabelas, vendaInteligente: plan.vendaInteligente }, anexos);
       // a pessoa cancelou a resposta (fechou o pedido): o documento fica como estava
       if (req.signal?.aborted) {
         await logUsage(admin, user.id, assistantId, 'builder', model, usage);
@@ -2013,6 +2015,7 @@ Deno.serve(async (req) => {
       const s = await loadSession(user.id, assistantId);
       const ligar = !!body.ligar;
       if (ligar && !VENDE.includes(s.meta.business_model as Modelo)) throw new UserError('A Venda inteligente é para quem vende.');
+      if (ligar && !(await planInfo(user.id)).plan.vendaInteligente) throw new UserError('A Venda inteligente faz parte do plano Profissional em diante. Mude de plano em Plano para usar.', 402);
       s.meta.venda_inteligente = ligar;
       s.schema = buildSchema(s.meta, s.config);
       await saveSession(s);

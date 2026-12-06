@@ -91,6 +91,7 @@ const LINHAS = [
   ['Pessoas na equipe', (p) => p.funcionarios],
   ['WhatsApp e Instagram', (p) => (p.canaisMeta ? `até ${p.canaisMeta} ${p.canaisMeta === 1 ? 'conta' : 'contas'}` : null)],
   ['Ligar ao seu sistema (estoque, ERP)', (p) => (p.integracoes ? 'Sim' : null)],
+  ['Venda inteligente (negocia como a sua equipe)', (p) => (p.vendaInteligente ? 'Sim' : null)],
   ['Tabelas de dados', (p) => p.tabelas],
   ['Chamados abertos', (p) => p.ticketsAbertos ?? 'Sem limite'],
   ['Ajustes conversando com a IA', (p) => `${n(p.builderMsgs)} mensagens/mês`],

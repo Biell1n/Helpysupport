@@ -24,6 +24,7 @@ export interface Plan {
   chamados: boolean; // o assistente pode abrir chamado para a equipe
   chamadosAvancados: boolean; // senha para abrir chamado e casos em que não abrir
   integracoes: boolean; // consultar API e banco SQL da empresa
+  vendaInteligente: boolean; // negociar dentro dos critérios do dono (Profissional em diante; o teste grátis prova tudo)
   canaisMeta: number; // quantos WhatsApp + Instagram conectados (Discord é livre)
   tabelas: number;
   msgsPorAtendimento: number;
@@ -33,24 +34,24 @@ export interface Plan {
 export const PLANS: Record<PlanId, Plan> = {
   trial: {
     id: 'trial', nome: 'Teste grátis', preco: 0, precoMensal: 0, assistentes: 1, builderIA: true, builderMsgs: 30, atendimentos: 25, mensagens: 300,
-    ticketsAbertos: 10, chamados: true, chamadosAvancados: true, integracoes: true, canaisMeta: 1, tabelas: 3, msgsPorAtendimento: 30, funcionarios: 2,
+    ticketsAbertos: 10, chamados: true, chamadosAvancados: true, integracoes: true, vendaInteligente: true, canaisMeta: 1, tabelas: 3, msgsPorAtendimento: 30, funcionarios: 2,
   },
   essencial: {
     id: 'essencial', nome: 'Essencial', preco: 79, precoMensal: 97, assistentes: 1, builderIA: true, builderMsgs: 20, atendimentos: 200, mensagens: 1200,
-    ticketsAbertos: 20, chamados: true, chamadosAvancados: true, integracoes: false, canaisMeta: 1, tabelas: 3, msgsPorAtendimento: 30, funcionarios: 1,
+    ticketsAbertos: 20, chamados: true, chamadosAvancados: true, integracoes: false, vendaInteligente: false, canaisMeta: 1, tabelas: 3, msgsPorAtendimento: 30, funcionarios: 1,
   },
   profissional: {
     id: 'profissional', nome: 'Profissional', preco: 197, precoMensal: 247, assistentes: 3, builderIA: true, builderMsgs: 60, atendimentos: 500, mensagens: 3000,
-    ticketsAbertos: 100, chamados: true, chamadosAvancados: true, integracoes: true, canaisMeta: 2, tabelas: 10, msgsPorAtendimento: 40, funcionarios: 5,
+    ticketsAbertos: 100, chamados: true, chamadosAvancados: true, integracoes: true, vendaInteligente: true, canaisMeta: 2, tabelas: 10, msgsPorAtendimento: 40, funcionarios: 5,
   },
   business: {
     id: 'business', nome: 'Business', preco: 497, precoMensal: 597, assistentes: 10, builderIA: true, builderMsgs: 120, atendimentos: 1400, mensagens: 8000,
-    ticketsAbertos: null, chamados: true, chamadosAvancados: true, integracoes: true, canaisMeta: 20, tabelas: 50, msgsPorAtendimento: 40, funcionarios: 20,
+    ticketsAbertos: null, chamados: true, chamadosAvancados: true, integracoes: true, vendaInteligente: true, canaisMeta: 20, tabelas: 50, msgsPorAtendimento: 40, funcionarios: 20,
   },
   // contas da própria equipe do Helpy (teste e demonstração): tudo liberado, sem cobrança. Não aparece para venda.
   interno: {
     id: 'interno', nome: 'Interno', preco: 0, precoMensal: 0, assistentes: 100, builderIA: true, builderMsgs: 5000, atendimentos: 100000, mensagens: 1000000,
-    ticketsAbertos: null, chamados: true, chamadosAvancados: true, integracoes: true, canaisMeta: 100, tabelas: 500, msgsPorAtendimento: 40, funcionarios: 100,
+    ticketsAbertos: null, chamados: true, chamadosAvancados: true, integracoes: true, vendaInteligente: true, canaisMeta: 100, tabelas: 500, msgsPorAtendimento: 40, funcionarios: 100,
   },
 };
 

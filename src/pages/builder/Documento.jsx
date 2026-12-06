@@ -608,9 +608,10 @@ function PainelVenda({ sec }) {
   );
 }
 
-/** Venda inteligente desligada: o convite, só para quem vende. */
+/** Venda inteligente desligada: o convite, só para quem vende. Fora do plano, aparece bloqueada com o caminho para liberar. */
 function VendaDesligada() {
   const b = useBuilder();
+  const foraDoPlano = b.plano?.vendaInteligente === false;
   const [mudando, setMudando] = useState(false);
   const ligar = async () => {
     setMudando(true);
@@ -627,7 +628,11 @@ function VendaDesligada() {
           <h2 id="sec-venda-off"><Sparkles size={16} aria-hidden="true" /> Venda inteligente</h2>
           <p>Para quem vende conversando: orçamento, proposta, pacote sob medida, negociação. O assistente aprende como vocês vendem e negocia dentro dos seus limites; no que não souber, chama a equipe. Preço fixo de tabela não precisa.</p>
         </div>
-        <button type="button" className="btn btn-ghost btn-sm" disabled={mudando} onClick={ligar}>Ligar</button>
+        {foraDoPlano ? (
+          <Link to="/painel/plano" className="btn btn-ghost btn-sm"><Lock size={14} aria-hidden="true" /> No Profissional</Link>
+        ) : (
+          <button type="button" className="btn btn-ghost btn-sm" disabled={mudando} onClick={ligar}>Ligar</button>
+        )}
       </div>
     </section>
   );
