@@ -23,7 +23,8 @@ export function ligarSom(ligado) {
 function tocar() {
   try {
     const Ctx = window.AudioContext || window.webkitAudioContext;
-    if (!Ctx) return;
+    // antes do primeiro clique na página o navegador bloqueia o som (e reclama no console): fica só o aviso visual
+    if (!Ctx || navigator.userActivation?.hasBeenActive === false) return;
     const ctx = new Ctx();
     [[880, 0], [1320, 0.16]].forEach(([freq, quando]) => {
       const o = ctx.createOscillator();

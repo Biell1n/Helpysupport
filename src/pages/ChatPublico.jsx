@@ -76,6 +76,7 @@ export function Conversa({ token, assistantId, modoTeste = false, cabecalho = tr
   const { user } = useAuth() ?? {};
   const prova = useRef(null);
   const ultimoAgente = useRef(null);
+  const nomeAntes = useRef(null);
   const fim = useRef(null);
   const area = useRef(null);
 
@@ -84,11 +85,14 @@ export function Conversa({ token, assistantId, modoTeste = false, cabecalho = tr
   const absorver = (d) => {
     if (!d) return;
     // alguém da equipe acabou de assumir: aviso na conversa e notificação
-    if (d.status === 'human' && statusAntes.current && statusAntes.current !== 'human') {
+    // (ou outra pessoa assumiu no lugar de quem estava: o cliente vê quem responde agora)
+    const trocouDePessoa = d.status === 'human' && statusAntes.current === 'human' && d.assumido_nome && nomeAntes.current && d.assumido_nome !== nomeAntes.current;
+    if (d.status === 'human' && ((statusAntes.current && statusAntes.current !== 'human') || trocouDePessoa)) {
       const aviso = { role: 'system', author_name: 'evento:assumido', content: `${d.assumido_nome || 'Uma pessoa da equipe'} vai continuar o atendimento com você.` };
       setMensagens((p) => [...p, aviso]);
     }
     if (d.status) statusAntes.current = d.status;
+    if (d.assumido_nome !== undefined) nomeAntes.current = d.assumido_nome;
     setEstado((p) => ({ ...p, ...Object.fromEntries(Object.entries({ status: d.status, numero: d.numero, assumido: d.assumido, assumido_nome: d.assumido_nome }).filter(([, v]) => v !== undefined)) }));
     if (d.ja_avaliou) setAvaliou(true);
     if (Array.isArray(d.carrinho)) setCarrinho(d.carrinho);
@@ -403,7 +407,8 @@ export function Conversa({ token, assistantId, modoTeste = false, cabecalho = tr
           </div>
         ))}
 
-        {(pensando || esperando) && !humano && (
+        {/* na fila o assistente ainda responde: as bolinhas aparecem; com alguém da equipe, não */}
+        {(pensando || esperando) && estado.status !== 'human' && (
           <div className="msg msg-bot">
             <span className="msg-who">{nome}</span>
             <div className="msg-body pensando"><BolinhasPensando /></div>
@@ -446,7 +451,7 @@ export function Conversa({ token, assistantId, modoTeste = false, cabecalho = tr
         {fechado && avaliou && (
           <div className="msg msg-system">
             <div className="msg-body">
-              Obrigado! Atendimento encerrado. <button type="button" className="link-btn" onClick={novaConversa}>Começar outra conversa</button>
+              Obrigado! Atendimento encerrado. <button type="button" className="link-btn" onClick={reabrir}>Ainda preciso de ajuda</button> · <button type="button" className="link-btn" onClick={novaConversa}>Começar outra conversa</button>
             </div>
           </div>
         )}
@@ -658,6 +663,13 @@ function Evento({ m }) {
       <div className="chat-marco" role="status">
         <span className="chat-marco-avatar" aria-hidden="true">{nome[0].toUpperCase()}</span>
         <span><b>{nome}</b> entrou na conversa</span>
+      </div>
+    );
+  }
+  if (tipo === 'devolvido') {
+    return (
+      <div className="chat-marco" role="status">
+        <span>{texto}</span>
       </div>
     );
   }

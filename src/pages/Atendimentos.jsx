@@ -532,7 +532,7 @@ export default function Atendimentos() {
                     type="button"
                     className="btn btn-quiet btn-sm"
                     aria-pressed={aberta.prioridade === 'alta'}
-                    onClick={() => atualizar({ prioridade: aberta.prioridade === 'alta' ? 'normal' : 'alta' }, { titulo: aberta.prioridade === 'alta' ? 'Prioridade normal' : 'Marcado como urgente', texto: 'Aparece no topo da fila para toda a equipe.' })}
+                    onClick={() => atualizar({ prioridade: aberta.prioridade === 'alta' ? 'normal' : 'alta' }, { titulo: aberta.prioridade === 'alta' ? 'Prioridade normal' : 'Marcado como urgente', texto: aberta.prioridade === 'alta' ? 'Volta para a ordem normal da fila.' : 'Aparece no topo da fila para toda a equipe.' })}
                   >
                     <Flag /> {aberta.prioridade === 'alta' ? 'Tirar urgente' : 'Marcar urgente'}
                   </button>
@@ -652,7 +652,7 @@ export default function Atendimentos() {
       <Confirmar
         aberto={confirmar === 'encerrar'}
         titulo="Encerrar este chamado?"
-        texto="O cliente vê que o atendimento terminou e pode avaliar. Se ele escrever de novo, o chamado reabre sozinho."
+        texto="O cliente vê que o atendimento terminou e pode avaliar. Se ele tocar em “Ainda preciso de ajuda”, o chamado volta para você e a equipe recebe um aviso."
         acao="Encerrar"
         onConfirmar={() => {
           setConfirmar(null);

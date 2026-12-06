@@ -31,12 +31,13 @@ const deLacuna = (g) => ({
   origem: 'assistente',
   bom: false,
   assistantId: g.assistant_id,
+  conversa: g.conversa_id,
   visto: !!g.vista_em || g.resolvida,
   resolvida: g.resolvida,
 });
 
 const ALERTA = 'id, origem, chave, assunto, detalhe, conversation_id, assistant_id, criado_em, visto_em, resposta';
-const LACUNA = 'id, assistant_id, assunto, pergunta, vezes, resolvida, ultima_em, vista_em';
+const LACUNA = 'id, assistant_id, assunto, pergunta, vezes, resolvida, ultima_em, vista_em, conversa_id';
 const maisNovo = (a, b) => new Date(b.quando) - new Date(a.quando);
 
 /** O que ainda não foi visto: aparece no topo do painel. */

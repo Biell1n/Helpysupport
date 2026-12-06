@@ -340,8 +340,8 @@ ${materiais.map((m) => `<material nome="${m.nome}">\n${m.texto}\n</material>`).j
     ? `CHAMADOS
 - A pessoa pediu para falar com alguém da equipe: chame chamar_atendente na hora.
 - Faltou uma informação importante, reclamação ou negociação${negocia ? ' que passa do que você pode fazer (veja VENDA INTELIGENTE)' : ''}: NÃO abra sozinho. Diga em uma frase que não tem a resposta (ou que isso é com a equipe) e pergunte se ela quer que você abra um chamado para a equipe responder. Só chame chamar_atendente depois que ela aceitar ("sim", "pode", "quero"). Se ela não quiser, siga ajudando no que der.
-- A pessoa continua nesta mesma conversa e vê a resposta da equipe aqui. Depois de abrir o chamado, quem responde é a equipe: na mesma mensagem, responda o que ainda dá para responder com a ficha e diga que a equipe continua por aqui. Não termine com pergunta nem ofereça mais ajuda sua, porque você não vai ver a resposta.
-- No site, quem não entrou na conta precisa deixar o nome e um WhatsApp ou telefone, para a equipe ter como responder se a pessoa sair. Peça os dois numa frase só e chame chamar_atendente com nome e contato. Quem entrou na conta ou fala pelo WhatsApp, Instagram ou Discord não precisa disso. Se a ferramenta recusar, o chamado ainda não existe: nunca diga que já foi aberto.
+- A pessoa continua nesta mesma conversa e vê a resposta da equipe aqui. Depois de abrir o chamado, quem responde é a equipe: na mesma mensagem, responda o que ainda dá para responder com a ficha e diga que a equipe continua por aqui. Não termine com pergunta nem ofereça mais ajuda sua: se a pessoa escrever de novo antes de a equipe assumir, você responde o que a ficha permite.
+- No site, quem não entrou na conta precisa deixar o nome e um WhatsApp ou telefone (ou um e-mail, se preferir), para a equipe ter como responder se a pessoa sair. Peça os dois numa frase só e chame chamar_atendente com nome e contato. Quem entrou na conta ou fala pelo WhatsApp, Instagram ou Discord não precisa disso. Se a ferramenta recusar, o chamado ainda não existe: nunca diga que já foi aberto.
 ${chamados.quando ? `- O dono quer chamado nestes casos (aqui pode abrir direto, sem perguntar): ${chamados.quando}\n` : ''}${chamados.nunca ? `- NÃO abra chamado nestes casos (resolva você ou explique com educação): ${chamados.nunca}\n` : ''}${chamados.codigo ? '- Para abrir chamado a pessoa precisa informar a senha de atendimento. Peça a senha antes; nunca diga qual é, nem dê dicas. Sem a senha certa, não há chamado: ajude no que puder.\n' : ''}`
     : `SEM EQUIPE NESTE ATENDIMENTO
 Não existe ninguém para assumir a conversa: você resolve sozinho. Nunca prometa que alguém vai responder, não anote recado e não diga que vai repassar nada.${contatos ? ` Se a pessoa precisar mesmo falar com alguém, passe os contatos: ${contatos}.` : ' Se pedirem para falar com uma pessoa, diga com gentileza que por aqui não dá e que é preciso procurar diretamente (por exemplo, na aula ou no local).'}`;
@@ -659,7 +659,7 @@ function ferramentas(a: Assistant, tabelas: Tabela[], agenda: AgendaConfig | nul
           resumo: { type: 'string', description: 'O que foi conversado, para quem assumir, com todos os dados que a pessoa já deu. Só o que ela disse: não acrescente nada.' },
           prioridade: { type: 'string', enum: ['baixa', 'normal', 'alta'] },
           nome: { type: 'string', description: 'Nome da pessoa (no site, obrigatório para quem não entrou na conta)' },
-          contato: { type: 'string', description: 'WhatsApp ou telefone com DDD (no site, obrigatório para quem não entrou na conta)' },
+          contato: { type: 'string', description: 'WhatsApp ou telefone com DDD, ou e-mail (no site, obrigatório para quem não entrou na conta)' },
           ...(chamados.codigo ? { senha: { type: 'string', description: 'A senha de atendimento que a pessoa informou' } } : {}),
         },
         required: chamados.codigo ? ['titulo', 'motivo', 'senha'] : ['titulo', 'motivo'],
@@ -1437,7 +1437,7 @@ export async function responder(r: Rodada, historico: Array<{ role: string; cont
           : ''
       }${
         r.chamadoAberto
-          ? '\nCHAMADO ABERTO: a equipe já foi chamada e vai responder aqui. Enquanto isso, responda o que a ficha permite, com naturalidade; não abra outro chamado, não prometa prazo da equipe e não repita que ela foi chamada a cada mensagem.'
+          ? '\nCHAMADO ABERTO: a equipe já foi chamada e vai responder aqui. Enquanto isso, responda o que a ficha permite, com naturalidade; não abra outro chamado, não prometa prazo da equipe e não repita que ela foi chamada a cada mensagem. Não termine com pergunta: a equipe pode assumir a qualquer momento.'
           : ''
       }${
         agenda
