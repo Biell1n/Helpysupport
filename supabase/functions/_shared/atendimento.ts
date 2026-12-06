@@ -218,6 +218,8 @@ export function janelaAlinhada<T>(ultimas: T[], total: number, base: number, pas
   return ultimas.slice(ultimas.length - quer);
 }
 
+const semAcentoA = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+
 /** Ferramentas que só avisam a equipe: não mudam o que está sendo dito ao cliente. */
 const SO_AVISAM = new Set(['registrar_lacuna', 'avisar_equipe', 'registrar_contato']);
 
@@ -295,7 +297,9 @@ Nunca diga que um horário está livre ou ocupado sem consultar ver_horarios na 
 - Os horários que esta conversa já marcou aparecem no fim destas instruções, em "JÁ MARCADO NESTA CONVERSA". Eles valem: não diga que não marcou, não marque de novo.
 - Um horário que você mesma marcou aparece como ocupado em ver_horarios. Isso é normal: é o horário desta pessoa.
 - Pessoa quer mudar a hora, anotar um detalhe (uma preferência, um pedido especial) ou desmarcar: use alterar_agendamento com o id. Nunca crie um segundo horário para isso.
-- Se a data que a pessoa disse for ambígua ("sexta", "dia 9"), confirme dia da semana e data antes de marcar.${
+- Se a data que a pessoa disse for ambígua ("sexta", "dia 9"), confirme dia da semana e data antes de marcar.
+- Em ver_horarios, mande o serviço (a duração dele muda os horários que cabem). Hora que não serve: diga o motivo que a ferramenta devolveu, nunca outro.
+- Serviço gratuito (avaliação, visita, valor zero): diga que é gratuito; nada de "paga no dia" nem de sinal.${
         /^s[oó]/i.test(valueOf(cfg, 'agenda_quem'))
           ? '\n- Só quem entrou na conta pode marcar. Se o visitante não entrou, use pedir_login antes de pegar os dados do horário.'
           : ''
@@ -731,6 +735,7 @@ function ferramentas(a: Assistant, tabelas: Tabela[], agenda: AgendaConfig | nul
           type: 'object',
           properties: {
             data: { type: 'string', description: 'AAAA-MM-DD' },
+            servico: { type: 'string', description: 'O serviço que a pessoa quer (a duração cadastrada dele vale)' },
             duracao_min: { type: 'integer', description: 'Duração do serviço em minutos, se souber' },
             hora: { type: 'string', description: 'HH:MM, quando a pessoa pediu uma hora específica: a resposta diz em "cabe" se ela está livre' },
           },
@@ -1157,9 +1162,11 @@ async function executar(r: Rodada, nome: string, args: Record<string, unknown>, 
 
   if (agenda && nome === 'ver_horarios') {
     const pedida = typeof args.hora === 'string' && args.hora ? String(args.hora) : undefined;
-    const r2 = await horariosLivres(db, agenda, String(args.data ?? ''), Number(args.duracao_min) || undefined, undefined, pedida);
+    // serviço cadastrado na agenda: a duração de lá vale mais que o palpite
+    const sv = (agenda.servicos ?? []).find((x) => semAcentoA(x.nome) === semAcentoA(String(args.servico ?? '')));
+    const r2 = await horariosLivres(db, agenda, String(args.data ?? ''), sv?.duracao_min || Number(args.duracao_min) || undefined, undefined, pedida);
     return pedida
-      ? { ...r2, nota: r2.cabe ? `${pedida} está livre: pode marcar nessa hora.` : `${pedida} não está livre. Ofereça os da lista.` }
+      ? { ...r2, nota: r2.cabe ? `${pedida} está livre: pode marcar nessa hora.` : `${pedida} não serve porque ${r2.motivo ?? 'não está livre'}. Diga exatamente esse motivo, com as suas palavras, e ofereça os da lista.` }
       : { ...r2, nota: 'A lista traz sugestões. Uma hora que a pessoa pedir fora dela também pode estar livre: consulte de novo com "hora".' };
   }
   if (agenda && nome === 'agendar') {
@@ -1190,7 +1197,7 @@ async function executar(r: Rodada, nome: string, args: Record<string, unknown>, 
     if (r.teste) {
       const hora = String(args.hora ?? '').padStart(5, '0');
       const v = await horariosLivres(db, agenda, String(args.data ?? ''), Number(args.duracao_min) || undefined, undefined, hora);
-      if (v.erro || !(v.livres?.includes(hora) || v.cabe)) return { erro: v.erro ?? 'Esse horário não está livre.', livres: v.livres ?? [] };
+      if (v.erro || !(v.livres?.includes(hora) || v.cabe)) return { erro: v.erro ?? `Esse horário não serve porque ${v.motivo ?? 'não está livre'}.`, livres: v.livres ?? [] };
       return {
         ok: true, teste: true,
         mensagem: `Isto é um teste do dono: o horário NÃO foi gravado na agenda. Responda como se tivesse marcado (${String(args.data)} às ${hora}) e diga que, num atendimento de verdade, ele aparece na Agenda.`,
