@@ -251,12 +251,13 @@ function ModoFormulario() {
         <span>
           {b.plano?.expirado
             ? 'Seu teste grátis terminou. Escolha um plano para voltar a montar com a IA.'
-            : `Montar conversando com a IA faz parte do plano Profissional. No ${b.plano?.nome}, você preenche o documento ao lado.`}{' '}
+            : `Montar conversando com a IA faz parte do plano Profissional. No ${b.plano?.nome}, você preenche a ficha campo por campo e publica do mesmo jeito.`}{' '}
           <Link to="/painel/plano">Ver planos</Link>
         </span>
       </div>
       <p className="muted" style={{ fontSize: 14 }}>
-        Comece pelo tipo de negócio. Os campos com <span className="req">*</span> são o mínimo para publicar; o resto deixa o assistente mais esperto.
+        Comece pelo tipo de negócio, na ficha. Os campos com <span className="req">*</span> são o mínimo para publicar; o resto deixa o assistente mais esperto.
+        Ler arquivos (PDF, planilha, foto da tabela de preços) também é do criador com IA: aqui, digite os itens na ficha ou importe a tabela em Dados.
       </p>
       {b.modelo && <EscolherModelo compacto />}
     </div>
@@ -272,6 +273,11 @@ function Tela() {
   const [desfazendo, setDesfazendo] = useState(false);
   // celular: uma coisa por vez, a conversa ou a ficha
   const [aba, setAba] = useState('conversa');
+  // sem o criador com IA (Essencial ou teste encerrado) tudo acontece na ficha: no celular, abre direto nela
+  const semCriador = b.plano && !b.plano.builderIA;
+  useEffect(() => {
+    if (semCriador) setAba('ficha');
+  }, [semCriador]);
 
   const desfazer = async () => {
     if (desfazendo) return;
@@ -344,7 +350,7 @@ function Tela() {
   return (
     <div className="builder" data-aba={aba}>
       <div className="builder-abas" role="tablist" aria-label="Montador">
-        <button type="button" role="tab" aria-selected={aba === 'conversa'} onClick={() => setAba('conversa')}>Conversa</button>
+        <button type="button" role="tab" aria-selected={aba === 'conversa'} onClick={() => setAba('conversa')}>{semCriador ? 'Dicas' : 'Conversa'}</button>
         <button type="button" role="tab" aria-selected={aba === 'ficha'} onClick={() => setAba('ficha')}>
           Ficha <span className="builder-abas-pct">{b.progress}%</span>
           {aba !== 'ficha' && b.fresh.length > 0 && <i className="builder-abas-novo" aria-label="mudou" />}
@@ -410,7 +416,7 @@ function Tela() {
       <Confirmar
         aberto={recomecar}
         titulo="Recomeçar do zero?"
-        texto="A conversa e o que foi preenchido neste rascunho serão descartados."
+        texto={semCriador ? "O que foi preenchido neste rascunho será descartado." : "A conversa e o que foi preenchido neste rascunho serão descartados."}
         acao="Recomeçar"
         perigo
         onConfirmar={async () => {
