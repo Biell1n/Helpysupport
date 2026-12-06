@@ -135,6 +135,8 @@ export async function atenderNoCanal(
       .eq('owner_id', canal.owner_id).eq('canal_id', canal.id).eq('contato_externo', contato.id).neq('status', 'closed')
       .order('created_at', { ascending: true }).order('id', { ascending: true }).limit(1).maybeSingle();
     if (primeira && primeira.id !== nova.id) {
+      // marcar como teste antes tira o atendimento da conta do mês (o banco desconta sozinho)
+      await db.from('conversations').update({ teste: true }).eq('id', nova.id);
       await db.from('conversations').delete().eq('id', nova.id);
       c = primeira as Conversa;
       recado = false; // quem abriu o primeiro já cuida do recado
