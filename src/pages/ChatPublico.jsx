@@ -388,7 +388,7 @@ export function Conversa({ token, assistantId, modoTeste = false, cabecalho = tr
         )}
 
         {mensagens.map((m, i) => (
-          tipoDoEvento(m) === 'pedido' ? <Pedido key={i} m={m} pago={pedidoPago(mensagens, m)} /> :
+          tipoDoEvento(m) === 'pedido' ? <Pedido key={i} m={m} pago={pedidoPago(mensagens, m)} cancelado={pedidoCancelado(mensagens, m)} /> :
           tipoDoEvento(m) === 'pago' && temRecibo(mensagens, m) ? <MarcoPago key={i} m={m} /> :
           tipoDoEvento(m) ? <Evento key={i} m={m} /> :
           <div key={i} data-erro={m.erro || undefined} data-passou={(m.role === 'assistant' && tipoDoEvento(mensagens[i - 1] ?? {}) === 'pedido' && pedidoPago(mensagens, mensagens[i - 1])) || undefined} className={`msg ${m.role === 'user' ? 'msg-user' : m.role === 'agent' ? 'msg-agent' : m.role === 'system' ? 'msg-system' : 'msg-bot'}`}>
@@ -529,6 +529,8 @@ const EVENTOS = {
   cancelado: { titulo: 'Horário cancelado', tom: 'perigo', Icone: CalendarX },
   assumido: { titulo: 'Atendimento assumido', tom: 'info', Icone: UserCheck },
   pago: { titulo: 'Pagamento confirmado', tom: 'ok', Icone: CircleCheckBig },
+  pedido_cancelado: { titulo: 'Pedido cancelado', tom: 'perigo', Icone: ReceiptText },
+  pedido_reaberto: { titulo: 'Pedido reaberto', tom: 'info', Icone: ReceiptText },
 };
 // dentro do botão de chat no site de alguém (iframe): entrar e criar conta abrem numa aba própria,
 // e não espremidos no quadro pequeno
@@ -586,6 +588,16 @@ const pedidoPago = (lista, m) => {
   return !!numero && depois.some((x) => tipoDoEvento(x) === 'pago' && new RegExp(`nº\\s*${numero}\\b`).test(x.content));
 };
 
+// a loja cancelou esse pedido depois (e não reabriu): o recibo mostra que foi cancelado
+const pedidoCancelado = (lista, m) => {
+  const { numero } = lerPedido(m.content);
+  if (!numero) return false;
+  const ultimo = lista.slice(lista.indexOf(m) + 1)
+    .filter((x) => ['pedido_cancelado', 'pedido_reaberto'].includes(tipoDoEvento(x)) && new RegExp(`nº\\s*${numero}\\b`).test(x.content))
+    .at(-1);
+  return tipoDoEvento(ultimo ?? {}) === 'pedido_cancelado';
+};
+
 // o aviso de pago é de um pedido que tem recibo na conversa: o recibo é que muda, o aviso vira só uma linha
 const temRecibo = (lista, m) => {
   const n = String(m.content ?? '').match(/nº\s*(\d+)/)?.[1];
@@ -604,13 +616,13 @@ function MarcoPago({ m }) {
 }
 
 /** Pedido fechado pelo assistente: recibo com os itens, o total e o botão de pagar. */
-function Pedido({ m, pago }) {
+function Pedido({ m, pago, cancelado }) {
   const { numero: n, total, link, itens } = lerPedido(m.content);
   // pedido anotado: a equipe combina o pagamento (não há link)
   const anotado = /\nAnotado:/.test(String(m.content ?? ''));
   return (
     <div className="chat-recibo-sombra" role="status">
-      <div className="chat-recibo" data-tom={pago ? undefined : 'info'} data-tipo="pedido" data-pago={pago || undefined}>
+      <div className="chat-recibo" data-tom={pago ? undefined : cancelado ? 'perigo' : 'info'} data-tipo="pedido" data-pago={pago || undefined}>
         <div className="chat-recibo-lado">
           <small>Pedido</small>
           <b>{n ? numero(n) : <ReceiptText size={22} />}</b>
@@ -618,7 +630,7 @@ function Pedido({ m, pago }) {
         {pago && <span className="chat-recibo-carimbo" aria-hidden="true">Pago</span>}
         <div className="chat-recibo-corpo">
           <span className="chat-recibo-status">
-            <ReceiptText size={14} aria-hidden="true" /> {pago ? 'Seu pedido' : anotado ? 'Pedido anotado' : 'Pedido fechado'}
+            <ReceiptText size={14} aria-hidden="true" /> {pago ? 'Seu pedido' : cancelado ? 'Pedido cancelado' : anotado ? 'Pedido anotado' : 'Pedido fechado'}
           </span>
           <ul className="chat-recibo-itens">
             {itens.map((it, i) => (
@@ -626,10 +638,10 @@ function Pedido({ m, pago }) {
             ))}
           </ul>
           <div className="chat-recibo-total"><span>Total</span><b>{total}</b></div>
-          {link && !pago && (
+          {link && !pago && !cancelado && (
             <a className="btn btn-primary btn-sm chat-recibo-pagar" href={linkSeguro(link)} target="_blank" rel="noreferrer">Pagar agora</a>
           )}
-          {!pago && <p>{anotado ? 'A equipe vai falar com você para combinar o pagamento.' : 'Pix, cartão ou boleto. A confirmação aparece aqui.'}</p>}
+          {!pago && !cancelado && <p>{anotado ? 'A equipe vai falar com você para combinar o pagamento.' : 'Pix, cartão ou boleto. A confirmação aparece aqui.'}</p>}
         </div>
       </div>
     </div>

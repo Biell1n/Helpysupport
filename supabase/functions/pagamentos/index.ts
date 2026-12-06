@@ -746,7 +746,7 @@ Deno.serve(async (req) => {
       if (!UUID.test(id)) throw new UserError('Pedido inválido.');
       const novo = String(body.status ?? '');
       if (!['finalizado', 'cancelado', 'anotado'].includes(novo)) throw new UserError('Status inválido.');
-      const { data: ped } = await admin.from('pedidos').select('id, owner_id, status, link_id').eq('id', id).maybeSingle();
+      const { data: ped } = await admin.from('pedidos').select('id, owner_id, status, link_id, numero, conversation_id').eq('id', id).maybeSingle();
       if (!ped || ped.owner_id !== conta) throw new UserError('Pedido não encontrado.', 404);
       // pedido com link de pagamento segue o caminho do pagamento (cancelar ou estornar)
       if (ped.link_id || !['anotado', 'finalizado', 'cancelado'].includes(ped.status) || (ped.status === 'cancelado' && novo !== 'anotado')) {
@@ -769,6 +769,16 @@ Deno.serve(async (req) => {
       if (novo === 'finalizado' && ped.status === 'anotado') await baixarEstoqueDoPedido(admin, id);
       // finalizado que voltou (reaberto ou cancelado): as peças voltam para o estoque
       if (ped.status === 'finalizado' && novo !== 'finalizado') await devolverEstoqueDoPedido(admin, id);
+      // o cliente vê na conversa (e o assistente fica sabendo) quando a loja cancela ou reabre o pedido
+      if (ped.conversation_id && (novo === 'cancelado' || ped.status === 'cancelado')) {
+        await admin.from('conversation_messages').insert({
+          conversation_id: ped.conversation_id, role: 'system',
+          author_name: novo === 'cancelado' ? 'evento:pedido_cancelado' : 'evento:pedido_reaberto',
+          content: novo === 'cancelado'
+            ? `Pedido nº ${ped.numero} cancelado pela loja. Se tiver alguma dúvida, é só escrever aqui.`
+            : `Pedido nº ${ped.numero} reaberto pela loja. A equipe vai falar com você para combinar o pagamento.`,
+        });
+      }
       return json({ ok: true, status: novo });
     }
 
