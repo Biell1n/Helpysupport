@@ -91,6 +91,7 @@ type WaMsg = {
   id: string; from: string; type: string;
   text?: { body?: string }; button?: { text?: string };
   interactive?: { button_reply?: { title?: string }; list_reply?: { title?: string } };
+  image?: { caption?: string }; video?: { caption?: string }; document?: { caption?: string };
 };
 
 type StatusWa = { status?: string; errors?: { code?: number; title?: string }[] };
@@ -118,6 +119,25 @@ async function anotarEntrega(numero: string, statuses: StatusWa[]) {
   }
 }
 
+/**
+ * Foto, áudio, vídeo... viram uma linha na conversa: a equipe vê em Atendimentos que chegou
+ * e o assistente responde sabendo que não enxerga o conteúdo (e fica quieto se a equipe está atendendo).
+ */
+function anexo(tipo: string | undefined, app: string): string | null {
+  const onde = `abra no ${app} para ver`;
+  switch (tipo) {
+    case 'image': case 'animated_image': return `[Foto — ${onde}. O assistente não vê imagens.]`;
+    case 'sticker': return '[Figurinha]';
+    case 'video': return `[Vídeo — ${onde}. O assistente não vê vídeos.]`;
+    case 'audio': return `[Áudio — ${onde}. O assistente não ouve áudios.]`;
+    case 'file': case 'document': return `[Arquivo — ${onde}. O assistente não abre arquivos.]`;
+    case 'share': case 'reel': case 'ig_reel': case 'ig_post': return `[Publicação compartilhada — ${onde}. O assistente não vê o conteúdo.]`;
+    case 'location': return `[Localização — ${onde}.]`;
+    case 'contacts': return `[Contato compartilhado — ${onde}.]`;
+    default: return null;
+  }
+}
+
 async function lerMeta(corpo: Record<string, unknown>): Promise<Recebida[]> {
   const out: Recebida[] = [];
   const entradas = (corpo.entry as Record<string, unknown>[] | undefined) ?? [];
@@ -138,7 +158,12 @@ async function lerMeta(corpo: Record<string, unknown>): Promise<Recebida[]> {
         if (!canal) continue;
         const nomes = new Map(((v.contacts as { wa_id: string; profile?: { name?: string } }[] | undefined) ?? []).map((c) => [c.wa_id, c.profile?.name ?? null]));
         for (const m of msgs) {
-          const texto = m.text?.body ?? m.button?.text ?? m.interactive?.button_reply?.title ?? m.interactive?.list_reply?.title ?? null;
+          // reação com emoji e avisos do próprio WhatsApp: nada a responder
+          if (m.type === 'reaction' || m.type === 'system') continue;
+          const legenda = (m.type === 'image' || m.type === 'video' || m.type === 'document') ? m[m.type]?.caption?.trim() : '';
+          const doAnexo = anexo(m.type, 'WhatsApp');
+          const texto = m.text?.body ?? m.button?.text ?? m.interactive?.button_reply?.title ?? m.interactive?.list_reply?.title
+            ?? (doAnexo && legenda ? `${doAnexo}\n${legenda}` : doAnexo);
           out.push({ canal, id: `wa:${m.id}`, contato: { id: m.from, nome: nomes.get(m.from) ?? null, telefone: m.from }, texto });
         }
       }
@@ -158,14 +183,16 @@ async function lerMeta(corpo: Record<string, unknown>): Promise<Recebida[]> {
         if (!m?.mid || !de) continue;
         // mensagem apagada pelo cliente, tipo que a Meta não repassa, ou só uma menção no story: nada a responder
         if (m.is_deleted || m.is_unsupported) continue;
-        if (!m.text && (m.attachments ?? []).every((a) => a?.type === 'story_mention')) continue;
+        const tipos = (m.attachments ?? []).map((a) => a?.type);
+        if (!m.text && tipos.every((t) => t === 'story_mention' || t === 'like_heart')) continue;
         if (m.is_echo || de === conta) {
           // o que a própria conta mandou: pode ser alguém da empresa respondendo pelo app
           const para = ev.recipient?.id;
           if (para && m.text) out.push({ canal, id: `ig:${m.mid}`, contato: { id: para }, texto: m.text, eco: true });
           continue;
         }
-        out.push({ canal, id: `ig:${m.mid}`, contato: { id: de }, texto: m.text ?? null });
+        const anexos = tipos.map((t) => anexo(t, 'Instagram') ?? `[Anexo — abra no Instagram para ver.]`);
+        out.push({ canal, id: `ig:${m.mid}`, contato: { id: de }, texto: m.text || anexos.join('\n') || null });
       }
     }
   }
