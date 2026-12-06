@@ -69,7 +69,7 @@ export async function escreverDossie(
   const usage = emptyUsage();
   const res = await anthropic.messages.create({
     model: MODELS.builder,
-    max_tokens: 3000,
+    max_tokens: 4000,
     output_config: { effort: 'medium' },
     messages: [{
       role: 'user',
@@ -80,15 +80,15 @@ export async function escreverDossie(
         roteiro.map((r, i) => `${i + 1}. ${r}`).join('\n') +
         `\n\nRegras: nada genérico que serviria para qualquer negócio; tudo específico deste ramo. Nenhum número, preço, prazo, ` +
         `desconto, condição ou política (nem de mercado): isso vem da ficha do negócio, que muda e manda sempre. Fale do ofício, ` +
-        `não deste negócio em particular. Sem introdução nem conclusão. No máximo 2500 caracteres.\n\n<sobre_o_negocio>\n${ficha}\n</sobre_o_negocio>`,
+        `não deste negócio em particular. Sem introdução nem conclusão. No máximo 3500 caracteres, cobrindo todas as seções.\n\n<sobre_o_negocio>\n${ficha}\n</sobre_o_negocio>`,
     }],
   });
   addUsage(usage, res.usage);
   await logUsage(admin, a.owner_id, a.id ?? null, 'interno', MODELS.builder, usage).catch(() => {});
   let texto = textOf(res.content as Array<{ type: string; text?: string }>).trim();
   // passou do tamanho: corta na última linha inteira, nunca no meio de uma palavra
-  if (res.stop_reason === 'max_tokens' || texto.length > 3000) {
-    const ate = texto.slice(0, 3000);
+  if (res.stop_reason === 'max_tokens' || texto.length > 4200) {
+    const ate = texto.slice(0, 4200);
     texto = ate.slice(0, Math.max(ate.lastIndexOf('\n'), 0)) || ate;
   }
   return texto;
