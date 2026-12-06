@@ -37,7 +37,8 @@ Não aprenda:
 Cada aprendizado tem:
 - "pergunta": como um cliente perguntaria, curta;
 - "resposta": só o que a equipe informou neste atendimento, fiel ao que ela disse (prazos, condições, dias e horários exatos), em uma a três frases, escrita para o atendente usar com qualquer cliente, sem citar a pessoa deste atendimento;
-- "substitui": o número do item de "Já aprendeu" que ele corrige, ou 0 quando é novo.
+- "substitui": o número do item de "Já aprendeu" que ele corrige, ou 0 quando é novo;
+- "contradiz_ficha": se a regra é diferente do que diz "O que o atendente já sabe" (outro prazo, horário, condição, política), o trecho da ficha que ela contradiz, curto e como está lá; senão, vazio.
 
 Na dúvida entre regra geral e caso isolado, não aprenda. É comum não haver nada para aprender: devolva a lista vazia. No máximo ${MAX_POR_ATENDIMENTO} itens.
 
@@ -54,8 +55,9 @@ const ESQUEMA = {
           pergunta: { type: 'string' },
           resposta: { type: 'string' },
           substitui: { type: 'integer' },
+          contradiz_ficha: { type: 'string' },
         },
-        required: ['pergunta', 'resposta', 'substitui'],
+        required: ['pergunta', 'resposta', 'substitui', 'contradiz_ficha'],
         additionalProperties: false,
       },
     },
@@ -126,7 +128,7 @@ export async function aprenderDaConversa(db: SupabaseClient, conversaId: string)
   await logUsage(db, c.owner_id, a.id, 'interno', modelo, usage);
   if (res.stop_reason !== 'end_turn') return 0;
 
-  let itens: Array<{ pergunta?: string; resposta?: string; substitui?: number }> = [];
+  let itens: Array<{ pergunta?: string; resposta?: string; substitui?: number; contradiz_ficha?: string }> = [];
   try {
     itens = JSON.parse(textOf(res.content))?.aprendizados ?? [];
   } catch {
@@ -142,9 +144,9 @@ export async function aprenderDaConversa(db: SupabaseClient, conversaId: string)
     const velho = Number.isInteger(it.substitui) && it.substitui! >= 1 ? antigos[it.substitui! - 1] : undefined;
     // mesma pergunta de novo sem ser correção: já está aprendido
     if (!velho && vistas.has(pergunta.toLowerCase())) continue;
-    const { error } = await db.from('aprendizados').insert({
+    const { data: novo, error } = await db.from('aprendizados').insert({
       owner_id: c.owner_id, assistant_id: a.id, conversation_id: c.id, pergunta, resposta,
-    });
+    }).select('id').maybeSingle();
     if (error) {
       console.error('[aprender]', error.message);
       continue;
@@ -152,6 +154,15 @@ export async function aprenderDaConversa(db: SupabaseClient, conversaId: string)
     if (velho) await db.from('aprendizados').update({ ativo: false }).eq('id', velho.id);
     vistas.add(pergunta.toLowerCase());
     novos++;
+    // a equipe falou diferente da ficha: o assistente segue a equipe, mas o dono decide qual fica
+    const ficha = curto(it.contradiz_ficha, 300);
+    if (ficha && novo?.id) {
+      await alertar(db, c.owner_id, {
+        assistant_id: a.id, origem: 'sistema', chave: `aprendeu-diferente:${novo.id}`,
+        assunto: `${a.name}: a equipe respondeu diferente da ficha`,
+        detalhe: `Num atendimento, a equipe disse: "${resposta}". A ficha diz: "${ficha}". Por enquanto o assistente segue o que a equipe disse. Se a ficha é que está certa, apague esse item em Assistentes → Aprendizado; se a equipe está certa, atualize a ficha.`,
+      });
+    }
   }
 
   if (novos) {
