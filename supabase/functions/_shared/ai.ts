@@ -74,24 +74,28 @@ export interface UsageTotals {
   input: number;
   output: number;
   cacheRead: number;
-  cacheWrite: number;
+  cacheWrite: number; // gravado por 5 minutos (1,25x a entrada)
+  cacheWrite1h?: number; // gravado por 1 hora (2x a entrada)
   buscas: number;
 }
 
-export const emptyUsage = (): UsageTotals => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, buscas: 0 });
+export const emptyUsage = (): UsageTotals => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, buscas: 0 });
 
 export function addUsage(t: UsageTotals, u: Anthropic.Usage | Anthropic.Beta.BetaUsage | undefined) {
   if (!u) return;
   t.input += u.input_tokens ?? 0;
   t.output += u.output_tokens ?? 0;
   t.cacheRead += u.cache_read_input_tokens ?? 0;
-  t.cacheWrite += u.cache_creation_input_tokens ?? 0;
+  // a gravação de 1 hora custa diferente da de 5 minutos: separa pelo detalhe que a API devolve
+  const umaHora = (u as { cache_creation?: { ephemeral_1h_input_tokens?: number } }).cache_creation?.ephemeral_1h_input_tokens ?? 0;
+  t.cacheWrite += Math.max(0, (u.cache_creation_input_tokens ?? 0) - umaHora);
+  t.cacheWrite1h = (t.cacheWrite1h ?? 0) + umaHora;
   t.buscas += u.server_tool_use?.web_search_requests ?? 0;
 }
 
 export function costUsd(model: string, t: UsageTotals): number {
   const p = PRICES[model] ?? PRICES['claude-sonnet-5-5'];
-  return (t.input * p[0] + t.output * p[1] + t.cacheRead * p[2] + t.cacheWrite * p[3]) / 1_000_000 + (t.buscas ?? 0) * PRECO_BUSCA;
+  return (t.input * p[0] + t.output * p[1] + t.cacheRead * p[2] + t.cacheWrite * p[3] + (t.cacheWrite1h ?? 0) * p[0] * 2) / 1_000_000 + (t.buscas ?? 0) * PRECO_BUSCA;
 }
 
 export async function logUsage(
@@ -112,7 +116,7 @@ export async function logUsage(
     input_tokens: t.input,
     output_tokens: t.output,
     cache_read_tokens: t.cacheRead,
-    cache_write_tokens: t.cacheWrite,
+    cache_write_tokens: t.cacheWrite + (t.cacheWrite1h ?? 0),
     cost_usd: costUsd(model, t),
   });
   if (error) console.error('[usage]', error.message);
