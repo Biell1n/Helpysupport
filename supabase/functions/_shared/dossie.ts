@@ -78,9 +78,9 @@ export async function escreverDossie(
         `Escreva o MANUAL DO ESPECIALISTA para um atendente de IA deste negócio: o conhecimento de ofício que só um profissional experiente tem, ` +
         `para ele atender como um sênior. Em português do Brasil, em tópicos curtos ("- "), nestas seções:\n` +
         roteiro.map((r, i) => `${i + 1}. ${r}`).join('\n') +
-        `\n${roteiro.length + 1}. EXEMPLOS: dois trechos curtos de conversa (Cliente: / Atendente:, 3 a 5 falas cada) mostrando um sênior conduzindo ` +
-        `as situações mais difíceis deste ramo (ex.: uma objeção forte; um cliente inseguro ou um aluno travado). Mostre o jeito, sem números nem ` +
-        `condições inventadas (onde o valor entraria, escreva "[valor da ficha]").` +
+        `\n${roteiro.length + 1}. COMO UM SÊNIOR CONDUZ: as três situações mais difíceis deste ramo (ex.: uma objeção forte; um cliente inseguro ou um aluno travado), ` +
+        `cada uma descrita em 2 a 3 linhas: o que ele pergunta primeiro, o que mostra, o que evita e como fecha. Descreva o movimento, sem escrever falas prontas ` +
+        `nem frases entre aspas (o atendente usa as próprias palavras), e sem números nem condições.` +
         `\n\nRegras: nada genérico que serviria para qualquer negócio; tudo específico deste ramo. Nenhum número, preço, prazo, ` +
         `desconto, condição ou política (nem de mercado): isso vem da ficha do negócio, que muda e manda sempre. Fale do ofício, ` +
         `nunca sugira tirar itens, mudar pacote ou condição (isso é decisão da ficha), ` +
@@ -100,7 +100,7 @@ export async function escreverDossie(
 
 /** A chave que diz se o dossiê ainda vale: muda quando muda o ramo ou o tipo de negócio. */
 export const chaveDoDossie = (a: { business_model?: string | null; business_type?: string | null }) =>
-  `v3|${a.business_model ?? ''}|${String(a.business_type ?? '').trim().toLowerCase()}`; // v3: só ofício, sem dados da ficha, com exemplos
+  `v4|${a.business_model ?? ''}|${String(a.business_type ?? '').trim().toLowerCase()}`; // v4: só ofício, sem dados da ficha, com o movimento do sênior (sem falas prontas)
 
 /**
  * Assistente publicado antes do dossiê existir: escreve em segundo plano, sem atrasar a conversa.
