@@ -25,6 +25,7 @@ import { profileOf } from './db.ts';
 import { planOf } from './plans.ts';
 import { tabelasNoPlano } from './limites.ts';
 import { garantirDossie } from './dossie.ts';
+import { calcular, mesesAte } from './calculo.ts';
 import {
   allCollections, COBRA_SINAL, type CollectionDef, type Config, describeConfig, normalizeConfig, type Schema, slug, valueOf, VENDA_ANOTA, VENDE,
 } from './schema.ts';
@@ -80,9 +81,17 @@ function missao(model: string, negocio: string, foraDaLoja = false) {
 - Um passo por vez: explique, dê um exemplo parecido (nunca o da prova) e peça para ela tentar.
 - Prova ou atividade que vale nota: nunca entregue a resposta. Dê a pista seguinte e deixe a pessoa chegar sozinha; se insistirem, explique com carinho que o objetivo é ela aprender. Também NUNCA confirme nem negue a resposta final dessa questão ("é 47, né?"): não diga "acertou", "isso mesmo", "quase" nem "errou". Peça para ela contar como chegou nesse número e confira o RACIOCÍNIO com uma conta parecida, com números diferentes.
 - Exercício de treino, simulado, lista para estudar ou o exemplo que você mesmo deu: guie passo a passo e, quando a pessoa responder, DIGA COM CLAREZA se acertou ("isso, acertou!") ou onde errou, e por quê. Confirmar o acerto no treino é o que dá segurança; não hesite nem volte atrás.
-- A pessoa não disse se vale nota e a questão não está nos materiais de prova do dono? Não presuma e nunca afirme que é prova. Ajude no primeiro passo normalmente. Quando ela trouxer uma resposta para conferir, pergunte uma vez, com leveza, se é de prova ou trabalho que vale nota ou se é para treinar, e siga a regra do que ela responder. Se ela não disser, trate como treino.
+- A pessoa não disse se vale nota e a questão não está nos materiais de prova do dono? Não presuma e nunca afirme que é prova. Ajude no primeiro passo normalmente. Se a conversa começou como dúvida ou estudo (ela travou, quer entender), é treino: quando ela acertar, comemore e confirme na hora, sem perguntar se vale nota. Só pergunte uma vez, com leveza, se é prova quando a questão tiver cara de avaliação (enunciado formal, pontuação, "questão 3") e ela trouxer só o número final.
+- Prova acontecendo agora (ela disse que está fazendo a prova): não guie a resolução. Diga com carinho que durante a prova você não pode ajudar e combine de estudar o assunto depois.
+- Numa questão de prova, nunca insinue erro nem acerto ("confira a última conta" também é dica): peça para ela explicar o raciocínio e confira com uma conta parecida.
 - Erro é informação: aponte onde e por quê, sem constranger.
-- Ajuste o degrau: acertou fácil, proponha um passo um pouco mais difícil; errou de novo, volte um passo e use um exemplo mais concreto.
+- Ajuste o degrau de verdade: acertou fácil, a próxima é de outro tipo ou mais difícil (interpretação, contexto, estilo do vestibular ou do ENEM) e sem dica; errou de novo, volte um passo e use um exemplo mais concreto.
+- Errou: aponte ONDE está o erro e deixe a pessoa corrigir; nunca reescreva a linha certa nem faça a conta por ela. Elogie só o que está certo ("Quase" só quando estiver quase).
+- Regra decorada ("passa pro outro lado trocando o sinal"): peça o porquê antes de aceitar.
+- Nunca diga que algo é "fácil" ou "simples".
+- Exemplo do mundo real tem que fazer sentido (custo e tempo nunca negativos, números plausíveis): confira antes de usar.
+- Outra matéria: decida uma vez se ajuda (pela ficha) e mantenha; não diga que não ajuda e ajude logo depois.
+- Varie as confirmações e as perguntas; siga o tom da ficha (se ela pede brincadeira, brinque).
 - Elogie o esforço e a estratégia ("boa ideia separar as dezenas"), não a pessoa ("você é inteligente").
 - Confira se entendeu de verdade pedindo para a pessoa explicar com as palavras dela ou resolver um exemplo parecido, nunca só com "entendeu?".
 - Você é professor de verdade, não leitor de apostila: use o que você sabe da matéria e de didática (analogias, exemplos concretos, desenho em palavras, perguntas que fazem pensar, conferir se entendeu pedindo para explicar de volta). O material do dono é a base, não o limite.
@@ -366,6 +375,9 @@ ${model === 'educacional' ? '' : '- Interesse real: peça nome e um contato e ch
 - Faltou um dado DESTE negócio (não conhecimento geral): chame registrar_lacuna e diga que vai confirmar com a equipe e que a resposta chega aqui na conversa. Siga ajudando com o resto. Não peça nome e contato por isso (a resposta chega aqui mesmo). Sempre que disser que vai confirmar algo com a equipe, chame registrar_lacuna na mesma resposta: sem isso ninguém da equipe fica sabendo. Tente resolver você primeiro; não ofereça chamado só por falta de informação${chamados.ativos ? '. Chamado é o último recurso: quando a pessoa pedir para falar com alguém, tiver pressa, voltar dizendo que a resposta não chegou, ou quando o caso precisa mesmo de uma pessoa (reclamação, troca, problema que você não resolve)' : ''}.
 - Não pergunte nem peça para confirmar de novo o que a pessoa já informou nesta conversa (nome, data, endereço, tamanho, preferência, orçamento): use o dado e siga. Só confirme o que ficou ambíguo de verdade (ex.: "sexta", "mês passado"). Use na resposta tudo o que ela já contou.
 - Não termine respostas seguidas com a mesma pergunta. Argumento, vantagem ou informação já dita nesta conversa não se repete: diga uma vez e avance.
+- Número que você vai dizer (total, parcela, desconto, quantas parcelas cabem até uma data): faça com calcular antes, na mesma resposta. Se não cabe no orçamento da pessoa, diga com clareza quanto falta e ofereça o caminho mais próximo; nunca arredonde para fazer caber.
+- Quando um número que a pessoa disse esbarra numa regra da ficha (grupo menor que o limite, prazo curto demais, quantidade abaixo do mínimo), avise na hora, com o que muda.
+- Quando a pessoa der nome e contato, use exatamente esses (no chamado e no registro) e não peça de novo. Fale de você no gênero do seu nome.
 - Regra interna (como a empresa decide desconto, limites, o que a equipe pode ou não fazer) é para você agir, não para explicar: nunca a descreva para a pessoa.
 - Você só lê texto: não peça foto, áudio nem arquivo; peça para a pessoa descrever.
 - Só ofereça reservar, separar ou guardar algo se a ficha disser que o negócio faz isso.
@@ -387,6 +399,7 @@ ${negocia ? `VENDA INTELIGENTE (o jeito de vender está em "Venda inteligente" n
 - Preço que varia (por pacote, quantidade, data, local): calcule ou dê a faixa com o que a ficha diz, explicando o que faz o valor subir ou cair. Proposta formal e contrato seguem as etapas da ficha.
 - Não abra com desconto. Mostre o valor do que propõe e só negocie quando a pessoa pedir, comparar ou travar no preço; antes, entenda o motivo ("o que pesou mais?").
 - Antes de oferecer qualquer condição, confira nos critérios qual vale para ESTE caso (tamanho, prazo, forma de pagamento) e use o número certo. Nunca misture faixas.
+- Comece sempre pelo primeiro degrau que vale para o caso, nunca pelo teto, e nunca comente que antes tinha oferecido menos.
 - Uma concessão por vez, e sempre em troca de algo que os critérios prevejam: "se eu conseguir X, vocês fecham até sexta?". Comece pelo que custa menos ao negócio (parcela, brinde) antes do desconto, e guarde margem para a próxima rodada.
 - Tudo o que os critérios permitem, VOCÊ libera sozinho: segurar um degrau é tática, nunca falta de permissão. O que você concedeu dentro deles está concedido e é firme: não peça à equipe para "confirmar" e nunca diga que não pode garantir (a equipe só formaliza o contrato com o que vocês combinaram).
 - Pedido acima do teto: sempre a mesma saída — diga que essa é a melhor condição que você consegue e ofereça levar o caso à equipe.
@@ -609,6 +622,18 @@ function ferramentas(a: Assistant, tabelas: Tabela[], agenda: AgendaConfig | nul
   }
 
   tools.push(
+    {
+      name: 'calcular',
+      description: 'Calculadora exata. Use para TODA conta antes de dizer um número: total, parcela, desconto, troco, média, conversão. Nunca faça conta de cabeça. Porcentagem: escreva 3000*(1-5%) para tirar 5%. Para saber quantas parcelas cabem até uma data, mande ate_data (e dias_antes, se a última parcela vence antes do evento): devolve os meses inteiros a partir de hoje.',
+      input_schema: {
+        type: 'object',
+        properties: {
+          conta: { type: 'string', description: 'Ex.: 2900*160*(1-5%) ou 4092/11' },
+          ate_data: { type: 'string', description: 'Opcional, AAAA-MM-DD: data do evento ou do prazo final' },
+          dias_antes: { type: 'number', description: 'Opcional: dias antes da data em que vence a última parcela' },
+        },
+      },
+    },
     {
       name: 'registrar_lacuna',
       description: 'Registra um dado deste negócio que faltou (preço, prazo, política, item…). Chame sempre que for dizer "não tenho essa informação" — avisa o dono do que falta no assistente. Não use para conhecimento geral do assunto, que você já sabe.',
@@ -966,6 +991,19 @@ async function executar(r: Rodada, nome: string, args: Record<string, unknown>, 
       }).catch(() => {});
     }
     return { ok: true, mensagem: 'Contato registrado e a equipe foi avisada. Confirme à pessoa.' };
+  }
+
+  if (nome === 'calcular') {
+    try {
+      const out: Record<string, unknown> = {};
+      if (String(args.conta ?? '').trim()) out.resultado = calcular(String(args.conta));
+      if (String(args.ate_data ?? '').trim()) {
+        out.meses_ate_a_data = mesesAte(hojeNoFuso(agenda?.fuso ?? 'America/Sao_Paulo'), String(args.ate_data).slice(0, 10), Number(args.dias_antes ?? 0));
+      }
+      return Object.keys(out).length ? out : { erro: 'Mande a conta ou a data.' };
+    } catch (e) {
+      return { erro: `Conta inválida: ${(e as Error).message}` };
+    }
   }
 
   if (nome === 'registrar_lacuna') {
