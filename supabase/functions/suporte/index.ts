@@ -16,7 +16,7 @@
 // ============================================================
 
 import { corsHeaders, json, UserError } from '../_shared/cors.ts';
-import { admin, profileOf, requireUser } from '../_shared/db.ts';
+import { admin, profileOf, requireUser, usoDoMes } from '../_shared/db.ts';
 import { planOf } from '../_shared/plans.ts';
 import { addUsage, anthropic, emptyUsage, logUsage, MODELS, textOf } from '../_shared/ai.ts';
 import { ARTIGOS, buscarArtigos, CATEGORIAS } from '../_shared/ajuda.ts';
@@ -67,12 +67,13 @@ async function diagnosticar(conta: string): Promise<Item[]> {
     admin.from('recebimentos').select('ativo, situacao').eq('owner_id', conta).maybeSingle().then((r) => r.data),
     admin.from('conversations').select('id', { count: 'exact', head: true }).eq('owner_id', conta).eq('teste', false)
       .eq('status', 'waiting').lt('escalado_em', new Date(agora - DIA).toISOString()).then((r) => r.count ?? 0),
-    admin.from('alertas').select('assunto, detalhe, criado_em').eq('owner_id', conta).eq('origem', 'sistema').is('visto_em', null)
-      .gte('criado_em', new Date(agora - 7 * DIA).toISOString()).order('criado_em', { ascending: false }).limit(5).then((r) => r.data ?? []),
-    admin.from('conversations').select('id', { count: 'exact', head: true }).eq('owner_id', conta).eq('teste', false)
-      .gte('created_at', inicioDoMes()).then((r) => r.count ?? 0),
-    admin.from('conversation_messages').select('id, conversations!inner(owner_id, teste)', { count: 'exact', head: true })
-      .eq('role', 'user').eq('conversations.owner_id', conta).eq('conversations.teste', false).gte('created_at', inicioDoMes()).then((r) => r.count ?? 0),
+    admin.from('alertas').select('assunto, detalhe, criado_em, chave').eq('owner_id', conta).eq('origem', 'sistema').is('visto_em', null)
+      .gte('criado_em', new Date(agora - 7 * DIA).toISOString()).order('criado_em', { ascending: false }).limit(20)
+      // cota e teste grátis são conferidos ao vivo acima; avisos que só informam (aprendeu, pedido, contato) não são problema
+      .then((r) => (r.data ?? []).filter((x) => !/^(atend\d|cota\d|teste:fim|extra:inicio|aprendeu:|pedido:anotado|pedido:[0-9a-f-]{36}$|whatsapp-aprovado|contato:)/.test(String(x.chave ?? ''))).slice(0, 5)),
+    // a mesma conta de uso do plano (sem teste e sem modo aprendiz)
+    usoDoMes(admin, conta).then((u) => u.atendimentos),
+    usoDoMes(admin, conta).then((u) => u.mensagens),
     gatewayLigado(),
   ]);
   const plano = planOf(perfil);
@@ -91,7 +92,11 @@ async function diagnosticar(conta: string): Promise<Item[]> {
     itens.push({
       id: 'cota', nivel: perfil.extra_ativo ? 'atencao' : 'problema', cat: 'plano',
       titulo: pAt >= 100 ? 'Os atendimentos do mês acabaram' : 'As mensagens do mês acabaram',
-      detalhe: perfil.extra_ativo ? 'O uso extra está ligado: o assistente segue respondendo e o excedente vai para a fatura.' : 'As conversas novas viram recado para a equipe até o dia 1º. Ligue o uso extra ou mude de plano.',
+      detalhe: perfil.extra_ativo && plano.id !== 'trial'
+        ? 'O uso extra está ligado: o assistente segue respondendo e o excedente vai para a fatura.'
+        : plano.id === 'trial'
+          ? 'As conversas novas viram recado para a equipe. Escolha um plano para o assistente voltar a responder.'
+          : 'As conversas novas viram recado para a equipe até o dia 1º. Ligue o uso extra ou mude de plano.',
       acao: { rotulo: 'Ver plano', para: '/painel/plano' },
     });
   } else if (pAt >= 80 || pMsg >= 80) {
