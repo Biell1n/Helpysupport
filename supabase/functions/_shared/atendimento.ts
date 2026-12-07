@@ -273,6 +273,29 @@ export function semProposito(t: string): boolean {
 }
 
 /**
+ * Número de cartão e código de segurança não ficam guardados nem vão para a IA: o cartão vira
+ * "[cartão final 1234]" e o CVV some. Só número que passa na conta do cartão (Luhn) é trocado,
+ * para não mexer em telefone, CPF ou número de pedido.
+ */
+export function semDadosDeCartao(t: string): string {
+  const luhn = (n: string) => {
+    let soma = 0;
+    for (let i = 0; i < n.length; i++) {
+      let d = Number(n[n.length - 1 - i]);
+      if (i % 2) d = d * 2 > 9 ? d * 2 - 9 : d * 2;
+      soma += d;
+    }
+    return soma % 10 === 0;
+  };
+  let saida = t.replace(/\b\d(?:[ .-]?\d){12,18}\b/g, (m) => {
+    const n = m.replace(/\D/g, '');
+    return n.length >= 13 && n.length <= 19 && luhn(n) ? `[cartão final ${n.slice(-4)}]` : m;
+  });
+  if (saida !== t) saida = saida.replace(/\b(cvv|cvc|c[óo]d(igo)?\.?( de)? seguran[çc]a)\s*:?\s*\d{3,4}\b/gi, '$1 [apagado]');
+  return saida;
+}
+
+/**
  * O chat e os apps entendem **negrito**, não HTML: de vez em quando o modelo escreve <b>…</b>,
  * e a tag aparecia crua para o cliente. Troca pela formatação certa e tira o resto das tags simples.
  */
@@ -429,6 +452,7 @@ Ferramentas: use, não improvise. Escreva a resposta depois do resultado delas: 
 - Antes de afirmar um detalhe de um item (ou o preço, quando houver), consulte (buscar_catalogo ou a tabela).
 ${model === 'educacional' ? '' : '- Interesse real: peça nome e um contato e chame registrar_contato. Nunca invente o dado.'}
 - Antes de dizer que não sabe, confira as PERGUNTAS FREQUENTES da ficha: são respostas da equipe e valem mais que anotações da tabela ("a confirmar").
+- Reclamação, pedido de reembolso, troca, estorno ou problema com algo já comprado NÃO é dado que faltou: não use registrar_lacuna nem diga que "registrou" o caso; acolha e ofereça o chamado (veja CHAMADOS).
 - Faltou um dado DESTE negócio (não conhecimento geral): chame registrar_lacuna e diga que vai confirmar com a equipe e que a resposta chega aqui na conversa. Siga ajudando com o resto. Não peça nome e contato por isso (a resposta chega aqui mesmo). Sempre que disser que vai confirmar algo com a equipe, chame registrar_lacuna na mesma resposta: sem isso ninguém da equipe fica sabendo. Tente resolver você primeiro; não ofereça chamado só por falta de informação${chamados.ativos ? '. Chamado é o último recurso: quando a pessoa pedir para falar com alguém, tiver pressa, voltar dizendo que a resposta não chegou, ou quando o caso precisa mesmo de uma pessoa (reclamação, troca, problema que você não resolve)' : ''}.
 - Não pergunte nem peça para confirmar de novo o que a pessoa já informou nesta conversa (nome, data, endereço, tamanho, preferência, orçamento): use o dado e siga. Só confirme o que ficou ambíguo de verdade (ex.: "sexta", "mês passado"). Use na resposta tudo o que ela já contou.
 - Mensagem do cliente entre colchetes, como [Foto — …] ou [Áudio — …], é um anexo que você não vê nem ouve: diga isso com naturalidade e peça para a pessoa escrever o que precisa. Nunca invente o que tem no anexo. Se veio texto junto, responda o texto.
@@ -713,7 +737,7 @@ function ferramentas(a: Assistant, tabelas: Tabela[], agenda: AgendaConfig | nul
     },
     {
       name: 'registrar_lacuna',
-      description: 'Registra um dado deste negócio que faltou (preço, prazo, política, item…). Chame sempre que for dizer "não tenho essa informação" — avisa o dono do que falta no assistente. Não use para conhecimento geral do assunto, que você já sabe.',
+      description: 'Registra um dado deste negócio que faltou (preço, prazo, política, item…). Chame sempre que for dizer "não tenho essa informação" — avisa o dono do que falta no assistente. Não use para conhecimento geral do assunto, que você já sabe, nem para reclamação, reembolso, troca ou problema com pedido (isso é chamado).',
       input_schema: {
         type: 'object',
         properties: {
