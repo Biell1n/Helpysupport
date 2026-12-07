@@ -1309,6 +1309,7 @@ async function canaisDaEmpresa(db: SupabaseClient, a: Assistant): Promise<string
 // ------------------------------------------------------------
 
 /** Quantos aprendizados entram nas respostas (os mais novos). */
+// a tela Aprendizado avisa quando passa disso (LIMITE_EM_USO em src/pages/Aprendizado.jsx)
 const MAX_APRENDIZADOS = 60;
 
 export async function responder(r: Rodada, historico: Array<{ role: string; content: string }>) {
