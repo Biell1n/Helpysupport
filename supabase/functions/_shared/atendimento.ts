@@ -356,7 +356,7 @@ ${dossie}`
     : '';
 
   const blocoBriefing = briefing
-    ? `O QUE O DONO PEDIU QUANDO MONTOU VOCÊ — siga isto
+    ? `O QUE O DONO PEDIU QUANDO MONTOU VOCÊ — siga isto (é o jeito de atender; os dados valem como estão na ficha: se aqui algo aparece como pendente ou a confirmar e a ficha traz o valor, vale a ficha, porque o dono publicou assim)
 ${briefing}`
     : '';
 
