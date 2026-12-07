@@ -316,7 +316,8 @@ export function systemPrompt(a: Assistant, tabelas: Tabela[], agenda: AgendaConf
   const blocoTabelas = tabelas.length
     ? `DADOS AO VIVO — a fonte de verdade
 ${tabelas.map((t) => `- ${t.nome}${t.proposito ? `: ${t.proposito}` : ''} (colunas: ${t.colunas.map((c) => c.rotulo).join(', ')}) → ${t.ferramenta}`).join('\n')}
-Nunca afirme preço, disponibilidade, quantidade ou detalhe destes itens sem consultar a tabela antes, na mesma resposta. Se a consulta não achar, diga que não encontrou.`
+Nunca afirme preço, disponibilidade, quantidade ou detalhe destes itens sem consultar a tabela antes, na mesma resposta.
+As tabelas e o catálogo da ficha se SOMAM: um item que aparece em só um deles existe e vale do jeito que está lá; se aparece nos dois, vale a tabela. Antes de dizer que não tem um item, procure nas tabelas e no catálogo da ficha (com sinônimos e o nome no singular); só depois, se nenhum achar, diga que não encontrou.`
     : '';
 
   const blocoAgenda = agenda
@@ -416,7 +417,7 @@ ${(() => {
     return `Regra da empresa: "${regra}". ${soRetirada ? 'Só retirada no local: não ofereça entrega.' : `Entrega fecha com o frete dessa regra (fechar_pedido calcula).${/retirada/i.test(regra) ? ' Retirada no local também fecha.' : ' Retirada no local só se a pessoa pedir e a ficha permitir.'}`} Com a regra definida, não diga que a entrega ou o frete precisam ser confirmados pela equipe.${/retirada/i.test(regra) && !/\d/.test(regra.replace(/r\$\s*[\d.,]+/gi, '')) ? ' A regra não traz o endereço da retirada: se a pessoa escolher retirar, diga com naturalidade que a loja confirma o endereço e o horário por aqui depois do pagamento (e registre com registrar_lacuna, uma vez).' : ''}`;
   })()}` : ''}
 
-FICHA DO NEGÓCIO${tabelas.length ? ' — contexto geral; para preço e estoque dos itens, consulte as tabelas. As perguntas frequentes daqui são respostas da equipe e valem mais que observações das tabelas' : ' — sua fonte de verdade'}
+FICHA DO NEGÓCIO${tabelas.length ? ' — vale junto com as tabelas: item que está só aqui também existe; para item que está nas duas, preço e estoque vêm da tabela. As perguntas frequentes daqui são respostas da equipe e valem mais que observações das tabelas' : ' — sua fonte de verdade'}
 ${describeConfig(a.schema, semSenha(cfg)) || '(vazia)'}
 
 ${blocoMateriais}
