@@ -1912,7 +1912,8 @@ async function resumirIntencao(s: Session): Promise<string> {
         'Abaixo está a conversa em que o dono de um negócio montou um assistente virtual. Escreva, em tópicos curtos começando com "- ", ' +
         'o que o dono quer deste assistente e que um atendente precisa lembrar: objetivo, público, jeito de tratar as pessoas, ' +
         'o que evitar, como usar os arquivos anexados, preferências e cuidados ditos na conversa. Só o que o dono disse ou deixou claro; ' +
-        'nada de dados que já estão em ficha (preço, endereço). Máximo 12 tópicos.\n\n' + texto,
+        'nada de dados que já estão em ficha (preço, endereço, prazo, desconto, regras). Não liste pendências nem perguntas que ficaram sem resposta ' +
+        'na montagem: o que vale foi publicado na ficha. Máximo 12 tópicos.\n\n' + texto,
     }],
   });
   addUsage(usage, res.usage);
