@@ -1679,6 +1679,13 @@ function validarAnexos(bruto: unknown): Anexo[] {
       if (!real || (tipo === 'application/pdf') !== (real === 'application/pdf')) {
         throw new UserError(`Não consegui abrir "${nome}": o arquivo parece corrompido ou não é ${tipo === 'application/pdf' ? 'um PDF' : 'uma imagem'} de verdade. Confira se ele abre no seu computador e mande de novo.`);
       }
+      // PDF com bytes sobrando antes do %PDF (alguns programas geram assim): a IA exige que ele comece
+      // exatamente com %PDF, então corta o que vem antes em vez de falhar
+      if (real === 'application/pdf') {
+        const bin = atob(dados.replace(/^data:[^,]*,/, ''));
+        const ini = bin.indexOf('%PDF');
+        if (ini > 0) return { nome, tipo: real, dados: btoa(bin.slice(ini)) };
+      }
       return { nome, tipo: real, dados };
     }
     return { nome, tipo, dados };
