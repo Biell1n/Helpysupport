@@ -249,12 +249,39 @@ const ehBusca = (t: Anthropic.ToolUnion) => 'type' in t && t.type === 'web_searc
 /** O texto final da resposta: com pesquisa, só o que veio depois do último resultado (as citações quebram o texto em pedaços). */
 function textoFinal(content: Anthropic.ContentBlock[]) {
   const ultima = content.findLastIndex((b) => b.type === 'web_search_tool_result' || b.type === 'server_tool_use');
-  if (ultima < 0) return textOf(content as Array<{ type: string; text?: string }>);
-  return content
+  if (ultima < 0) return semHtml(textOf(content as Array<{ type: string; text?: string }>));
+  return semHtml(content
     .slice(ultima + 1)
     .map((b) => (b.type === 'text' ? b.text : ''))
     .join('')
-    .trim();
+    .trim());
+}
+
+/**
+ * Mensagem claramente sem propósito para um negócio: risada, letras soltas, teclado batido, "teste".
+ * Fica de fora o que pode ser cliente (pergunta, palavra de verdade, xingamento de quem está irritado).
+ */
+export function semProposito(t: string): boolean {
+  const x = t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[!?.,;:~*\s]+/g, ' ').trim();
+  if (!x) return true;
+  // kkkk, hahaha, rsrs, aaaa: todas as palavras são risada ou letra repetida ("kkk quanto é?" é cliente)
+  if (x.split(' ').every((w) => /^(k+|(ha|he|hu|hi|rs|ah|eh)+h?|a+|e+|o+|u+|h+m*)$/.test(w))) return true;
+  if (/^(teste?|test)( (teste?|test))*\d*$/.test(x)) return true;
+  if (/^(asd\w*|qwe\w*|zxc\w*|sdf\w*|dfg\w*|fgh\w*|ghj\w*|hjk\w*|jkl\w*|xpto|abc+)$/.test(x)) return true;
+  if (/^(.)\1{3,}$/.test(x.replace(/ /g, ''))) return true; // a mesma letra repetida
+  return !/[a-z0-9]/.test(x); // só símbolo ou emoji
+}
+
+/**
+ * O chat e os apps entendem **negrito**, não HTML: de vez em quando o modelo escreve <b>…</b>,
+ * e a tag aparecia crua para o cliente. Troca pela formatação certa e tira o resto das tags simples.
+ */
+export function semHtml(t: string): string {
+  if (!/<\/?[a-z]/i.test(t)) return t;
+  return t
+    .replace(/<\s*(b|strong)\s*>([\s\S]*?)<\s*\/\s*\1\s*>/gi, '**$2**')
+    .replace(/<\s*br\s*\/?\s*>/gi, '\n')
+    .replace(/<\s*\/?\s*(b|strong|i|em|u|p|span|small|mark)\s*>/gi, '');
 }
 
 // anotação que alguém deixou na planilha para resolver depois (espelha o montador)
@@ -1439,6 +1466,15 @@ export async function responder(r: Rodada, historico: Array<{ role: string; cont
             ? '\nPRIMEIRA RESPOSTA: apresente-se em uma frase curta e responda.'
             : '\nPRIMEIRA RESPOSTA: a saudação com o seu nome já apareceu na tela. Comece direto pela resposta, sem "Oi" e sem dizer quem você é.'
           : ''
+      }${
+        // várias mensagens sem propósito seguidas: o modelo às vezes não percebia e seguia gastando atendimento
+        (() => {
+          const doCliente = historico.filter((m) => m.role === 'user').slice(-5).map((m) => String(m.content));
+          const vazias = doCliente.filter(semProposito).length;
+          return doCliente.length >= 3 && vazias >= 3 && semProposito(doCliente.at(-1) ?? '')
+            ? `\nSINAL DE USO À TOA: ${vazias} das últimas mensagens da pessoa não têm propósito para o negócio (risada, letras soltas, "teste"). Se você já avisou que aqui é só o atendimento, chame pausar_atendimento agora; se ainda não avisou, avise em uma frase.`
+            : '';
+        })()
       }${
         r.chamadoAberto
           ? '\nCHAMADO ABERTO: a equipe já foi chamada e vai responder aqui. Enquanto isso, responda o que a ficha permite, com naturalidade; não abra outro chamado, não prometa prazo da equipe e não repita que ela foi chamada a cada mensagem. Não termine com pergunta: a equipe pode assumir a qualquer momento.'
