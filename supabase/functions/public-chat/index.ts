@@ -23,9 +23,9 @@ import { admin, profileOf, requireUser, userFrom, usoDoMes } from '../_shared/db
 import { logUsage } from '../_shared/ai.ts';
 import { alertar, type Assistant, responder, janelaAlinhada } from '../_shared/atendimento.ts';
 import { bloqueioAtivo, textoDoBloqueio } from '../_shared/bloqueios.ts';
-import { inicioDoMes, limitePorConversa, planOf, trialExpirado } from '../_shared/plans.ts';
+import { limitePorConversa, planOf, trialExpirado } from '../_shared/plans.ts';
 import { normalizeConfig, sugestoesIniciais, valueOf } from '../_shared/schema.ts';
-import { avisarCotaDeAtendimentos, COBRANCA_EXTRA_PRONTA, MOTIVO_APRENDIZ, MOTIVO_RECADO, recadoPodeSeguir, usarExtra } from '../_shared/extra.ts';
+import { avisarCotaDeAtendimentos, avisarCotaDeMensagens, MOTIVO_APRENDIZ, MOTIVO_RECADO, recadoPodeSeguir, usarExtra } from '../_shared/extra.ts';
 import { ehDoCanal, receberDoCanal } from '../_shared/canal-webhook.ts';
 import { assistenteNoPlano, FORA_DO_PLANO } from '../_shared/limites.ts';
 
@@ -512,19 +512,10 @@ Deno.serve(async (req) => {
     // total de mensagens do mês, somando todas as conversas: passou do plano, a equipe assume
     if (!teste) {
       const n = (await usoDoMes(admin, assistant.owner_id)).mensagens;
-      const mes = inicioDoMes().slice(0, 7);
-      if (n >= Math.ceil(plan.mensagens * 0.8) && n <= plan.mensagens) {
-        await alertar(admin, assistant.owner_id, {
-          origem: 'sistema', unico: true, chave: `cota80:${mes}`, assunto: 'Você já usou 80% das mensagens do mês',
-          detalhe: `Foram ${n} de ${plan.mensagens} mensagens de clientes no plano ${plan.nome}. Quando acabar, a equipe passa a responder pelos chamados até o mês virar${COBRANCA_EXTRA_PRONTA ? ', a não ser que o uso extra esteja ligado' : ''}. Veja em Plano.`,
-        });
-      }
       // passou do plano: o uso extra cobre esta mensagem, se estiver ligado e couber no limite
-      if (n > plan.mensagens && !(await usarExtra(admin, profile, 'mensagem'))) {
-        await alertar(admin, assistant.owner_id, {
-          origem: 'sistema', unico: true, chave: `cota100:${mes}`, assunto: 'As mensagens do mês acabaram',
-          detalhe: `O plano ${plan.nome} inclui ${plan.mensagens} mensagens de clientes por mês. Até o mês virar, as conversas novas vão para a equipe. Para continuar com o atendimento automático, ${COBRANCA_EXTRA_PRONTA ? 'ligue o uso extra ou ' : ''}mude de plano em Plano.`,
-        });
+      const acabou = n > plan.mensagens && !(await usarExtra(admin, profile, 'mensagem'));
+      await avisarCotaDeMensagens(admin, assistant.owner_id, plan, n, acabou);
+      if (acabou) {
         if (!cliente) {
           await admin.from('conversations').update({ status: 'closed', fechado_em: new Date().toISOString(), encerrado_por: 'assistente' }).eq('id', c.id);
           const fimTexto = `O atendimento automático está indisponível no momento. ${PEDE_LOGIN}`;

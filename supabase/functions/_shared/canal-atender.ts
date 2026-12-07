@@ -14,7 +14,7 @@ import { bloqueioAtivo } from './bloqueios.ts';
 import { limitePorConversa, planOf, trialExpirado } from './plans.ts';
 import { assistenteNoPlano, canalNoPlano } from './limites.ts';
 import { type Canal, enviarPeloCanal, noPrivadoDoDiscord, NOMES, perfilInstagram } from './canais.ts';
-import { avisarCotaDeAtendimentos, MOTIVO_APRENDIZ, MOTIVO_RECADO, recadoPodeSeguir, usarExtra } from './extra.ts';
+import { avisarCotaDeAtendimentos, avisarCotaDeMensagens, MOTIVO_APRENDIZ, MOTIVO_RECADO, recadoPodeSeguir, usarExtra } from './extra.ts';
 
 const PASSOU_PARA_EQUIPE =
   'Vou passar para alguém da equipe continuar daqui. É só aguardar: respondemos por aqui mesmo.';
@@ -195,6 +195,7 @@ export async function atenderNoCanal(
   // além das mensagens do plano, o uso extra pode cobrir (se estiver ligado e couber no limite)
   const passouConversa = (daConversa ?? 0) > limitePorConversa(plan, profile);
   const semMensagens = !passouConversa && doMes > plan.mensagens && !(await usarExtra(db, profile, 'mensagem'));
+  await avisarCotaDeMensagens(db, canal.owner_id, plan, doMes, semMensagens);
   if (passouConversa || semMensagens) {
     await db.from('conversations').update({
       status: 'waiting', titulo: 'Conversa longa', escalado_em: new Date().toISOString(),
