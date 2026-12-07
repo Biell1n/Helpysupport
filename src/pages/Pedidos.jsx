@@ -7,6 +7,7 @@ import { useToast } from '@/components/Toasts';
 import { Confirmar } from '@/components/Modal';
 import Counter from '@/components/Counter';
 import { quando } from '@/lib/format';
+import { aCada } from '@/lib/aCada';
 
 // dinheiro de pedido sempre com centavos (R$ 35,00), como no recibo do chat
 const reais = (n) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -60,8 +61,7 @@ export default function Pedidos() {
 
   useEffect(() => {
     carregar();
-    const t = setInterval(carregar, 20000);
-    return () => clearInterval(t);
+    return aCada(carregar, 20000);
   }, [carregar]);
 
   // 'erro' quando a consulta falhou: as contas e a lista trabalham com lista vazia

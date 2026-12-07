@@ -10,6 +10,7 @@ import { AssinarModal, MinhaAssinatura } from '@/components/Assinatura';
 import { descontoAnual, diasDeTeste, PLANS, planOf, reais, USO_EXTRA_DISPONIVEL } from '@/lib/plans';
 import { usePrecos } from '@/lib/precos';
 import PrecoDoPlano from '@/components/PrecoDoPlano';
+import { aCada } from '@/lib/aCada';
 
 const VENDAS = import.meta.env.VITE_CONTATO_VENDAS;
 
@@ -129,11 +130,10 @@ export default function Plano() {
   const esperando = pagamentos?.assinatura?.status === 'pendente';
   useEffect(() => {
     if (!esperando) return undefined;
-    const t = setInterval(async () => {
+    return aCada(async () => {
       await carregar();
       reloadProfile?.();
     }, 8000);
-    return () => clearInterval(t);
   }, [esperando, carregar, reloadProfile]);
 
   const teste = atual.id === 'trial';
