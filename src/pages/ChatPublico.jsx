@@ -170,9 +170,30 @@ export function Conversa({ token, assistantId, modoTeste = false, cabecalho = tr
   }, [esperando, conversa]);
 
   // ---- respostas da equipe chegam por consulta periódica ----
+  // O ritmo acompanha a situação: rápido com a equipe na conversa ou logo depois de uma mensagem;
+  // espaçado com a aba escondida ou a conversa parada (uma aba esquecida aberta consultava a cada
+  // 8 segundos o dia inteiro, e cada consulta é paga). Ao voltar para a aba, consulta na hora.
+  const statusAgora = useRef(estado.status);
+  statusAgora.current = estado.status;
+  const mexeuEm = useRef(Date.now());
   useEffect(() => {
-    if (!conversa) return;
-    const t = setInterval(async () => {
+    mexeuEm.current = Date.now();
+  }, [mensagens.length]);
+  useEffect(() => {
+    if (!conversa) return undefined;
+    let vivo = true;
+    let t;
+    const ritmo = () => {
+      const parada = Date.now() - mexeuEm.current;
+      const comEquipe = statusAgora.current === 'waiting' || statusAgora.current === 'human';
+      if (statusAgora.current === 'closed') return 60000;
+      if (document.hidden) return comEquipe ? 20000 : 45000;
+      if (parada > 2 * 3600e3) return 60000;
+      if (comEquipe || parada < 5 * 60e3) return 8000;
+      return 20000;
+    };
+    const consultar = async () => {
+      clearTimeout(t);
       try {
         const d = await chamar('public-chat', { ...base, action: 'poll', conversation_id: conversa, visitor_id: visitorId, desde: ultimoAgente.current });
         absorver(d);
@@ -185,8 +206,18 @@ export function Conversa({ token, assistantId, modoTeste = false, cabecalho = tr
       } catch {
         /* consulta de fundo: silenciosa */
       }
-    }, 8000);
-    return () => clearInterval(t);
+      if (vivo) t = setTimeout(consultar, ritmo());
+    };
+    const aoVoltar = () => {
+      if (!document.hidden) consultar();
+    };
+    t = setTimeout(consultar, ritmo());
+    document.addEventListener('visibilitychange', aoVoltar);
+    return () => {
+      vivo = false;
+      clearTimeout(t);
+      document.removeEventListener('visibilitychange', aoVoltar);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [conversa]);
 

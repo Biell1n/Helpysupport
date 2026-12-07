@@ -8,6 +8,7 @@ import { chamar } from '@/lib/supabase';
 import { numero, quando } from '@/lib/format';
 import { CATEGORIAS, SITUACAO } from '@/lib/ajuda';
 import { BASE, SeloSituacao } from './Suporte';
+import { aCada } from '@/lib/aCada';
 
 const hora = (iso) => new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 
@@ -56,8 +57,7 @@ export default function Chamado() {
   useEffect(() => {
     carregar();
     // a resposta da equipe aparece sem recarregar a página
-    const t = setInterval(carregar, 20000);
-    return () => clearInterval(t);
+    return aCada(carregar, 20000);
   }, [carregar]);
   useEffect(() => {
     fim.current?.scrollIntoView({ block: 'end' });

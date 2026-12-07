@@ -1663,8 +1663,6 @@ function validarAnexos(bruto: unknown): Anexo[] {
 // Poucas buscas por mensagem: a montagem é rara, mas cada busca tem custo.
 const MAX_BUSCAS = 3;
 const PESQUISA_BUILDER = { type: 'web_search_20250305', name: 'web_search', user_location: { type: 'approximate', country: 'BR', timezone: 'America/Sao_Paulo' } } as const;
-const historicoTemBusca = (h: Anthropic.Beta.BetaMessageParam[]) =>
-  h.some((m) => Array.isArray(m.content) && (m.content as Array<{ type: string }>).some((b) => b.type === 'server_tool_use' || b.type === 'web_search_tool_result'));
 /** Com pesquisa, o texto para o dono é o que veio depois do último resultado (antes vem o "vou pesquisar"). */
 function textoDepoisDaBusca(content: Array<{ type: string; text?: string }>) {
   const ultima = content.findLastIndex((b) => b.type === 'web_search_tool_result' || b.type === 'server_tool_use');
@@ -1782,6 +1780,9 @@ async function chat(s: Session, userText: string, ctx: Ctx, anexos: Anexo[] = []
   let reply = '';
   const falas: string[] = []; // texto de cada rodada do laço de ferramentas: nada do que ele escreveu se perde
   let buscas = 0; // pesquisas na internet nesta mensagem (cada uma tem custo): no máximo MAX_BUSCAS
+  // a lista de ferramentas é sempre a mesma: ela fica no começo do pedido, e mudar qualquer detalhe dela (como o
+  // número de buscas que sobram) fazia a IA regravar no cache todo o resto (instruções e conversa) a cada rodada
+  const ferramentas = [...TOOLS, { ...PESQUISA_BUILDER, max_uses: MAX_BUSCAS }];
   for (let i = 0; i < 10; i++) {
     const res = await anthropic.beta.messages.create({
       model,
@@ -1789,8 +1790,7 @@ async function chat(s: Session, userText: string, ctx: Ctx, anexos: Anexo[] = []
       // as rodadas de ferramentas desta mesma resposta também saem do cache
       cache_control: { type: 'ephemeral' },
       system,
-      // a pesquisa só fica disponível enquanto sobrar busca nesta mensagem
-      tools: buscas < MAX_BUSCAS ? [...TOOLS, { ...PESQUISA_BUILDER, max_uses: MAX_BUSCAS - buscas }] : historicoTemBusca(history) ? [...TOOLS, { ...PESQUISA_BUILDER, max_uses: 1 }] : TOOLS,
+      tools: ferramentas,
       messages: history,
       output_config: { effort: 'medium' },
       ...(usesFallback ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : {}),
@@ -1843,7 +1843,11 @@ async function chat(s: Session, userText: string, ctx: Ctx, anexos: Anexo[] = []
       }
       results.push({ type: 'tool_result', tool_use_id: b.id, content: JSON.stringify(out), ...(out.erro ? { is_error: true } : {}) });
     }
-    history.push({ role: 'user', content: results });
+    // o limite de pesquisas vai como aviso (a lista de ferramentas não muda, para o cache valer)
+    const avisoBusca: Anthropic.Beta.BetaTextBlockParam[] = buscas >= MAX_BUSCAS
+      ? [{ type: 'text', text: '[sistema] As pesquisas na internet desta mensagem acabaram: siga com o que já encontrou, sem pesquisar de novo.' }]
+      : [];
+    history.push({ role: 'user', content: [...results, ...avisoBusca] });
   }
 
   // terminou sem texto (muitas rodadas de ferramentas): pede só a resposta para a pessoa
@@ -1851,7 +1855,7 @@ async function chat(s: Session, userText: string, ctx: Ctx, anexos: Anexo[] = []
     try {
       anotar('[sistema] Agora responda à pessoa em poucas frases: o que você gravou no documento e o próximo assunto. Sem ferramentas.');
       const fim = await anthropic.beta.messages.create({
-        model, max_tokens: 1500, system, tools: historicoTemBusca(history) ? [...TOOLS, { ...PESQUISA_BUILDER, max_uses: 1 }] : TOOLS, tool_choice: { type: 'none' }, messages: history,
+        model, max_tokens: 1500, system, tools: ferramentas, tool_choice: { type: 'none' }, messages: history,
         ...(usesFallback ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : {}),
       } as Anthropic.Beta.MessageCreateParamsNonStreaming);
       addUsage(usage, fim.usage);

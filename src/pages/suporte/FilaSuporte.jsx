@@ -7,6 +7,7 @@ import { chamar } from '@/lib/supabase';
 import { numero, quando } from '@/lib/format';
 import { CATEGORIAS } from '@/lib/ajuda';
 import { BASE } from './Suporte';
+import { aCada } from '@/lib/aCada';
 
 const ABAS = [
   { id: 'fila', rotulo: 'Na fila' },
@@ -34,8 +35,7 @@ export default function FilaSuporte() {
   useEffect(() => {
     setDados(null);
     carregar();
-    const t = setInterval(carregar, 30000);
-    return () => clearInterval(t);
+    return aCada(carregar, 30000);
   }, [carregar]);
   useEffect(() => {
     chamar('suporte', { action: 'status' }).then((s) => s.aviso && setAviso({ texto: s.aviso.texto, nivel: s.aviso.nivel }), () => {});

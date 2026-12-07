@@ -9,6 +9,7 @@ import { avisarNoCanal } from '@/lib/canais';
 import { bloqueioDa, rotuloDoBloqueio } from '@/lib/bloqueio';
 import { etapasDasConversas, SeloEtapa } from '@/components/EtapaCompra';
 import { Marca } from '@/components/Logo';
+import { aCada } from '@/lib/aCada';
 
 const COLUNAS = [
   { id: 'waiting', titulo: 'Na fila', vazio: 'Nenhum chamado esperando.' },
@@ -40,8 +41,7 @@ export default function QuadroChamados({ onAbrir, onLista, assistentes, recarreg
 
   useEffect(() => {
     carregar();
-    const t = setInterval(carregar, 15000);
-    return () => clearInterval(t);
+    return aCada(carregar, 15000);
   }, [carregar]);
 
   const mover = async (id, para) => {

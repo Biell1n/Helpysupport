@@ -15,6 +15,7 @@ import { ligarSom, somLigado } from '@/lib/avisoDeChamado';
 import { avisarNoCanal } from '@/lib/canais';
 import { bloqueioDa, rotuloDoBloqueio } from '@/lib/bloqueio';
 import { DO_PEDIDO, ETAPAS, etapaDa, SeloEtapa } from '@/components/EtapaCompra';
+import { aCada } from '@/lib/aCada';
 
 const CELULAR = typeof window !== 'undefined' && window.matchMedia?.('(max-width: 900px)').matches;
 const ABAS = [
@@ -159,8 +160,7 @@ export default function Atendimentos() {
   useEffect(() => {
     setConversas(null);
     carregar();
-    const t = setInterval(carregar, 15000);
-    return () => clearInterval(t);
+    return aCada(carregar, 15000);
   }, [carregar]);
 
   useEffect(() => {
@@ -202,8 +202,7 @@ export default function Atendimentos() {
       return;
     }
     carregarAberta(abertaId);
-    const t = setInterval(() => carregarAberta(abertaId), 8000);
-    return () => clearInterval(t);
+    return aCada(() => carregarAberta(abertaId), 8000);
   }, [abertaId, carregarAberta]);
 
   useEffect(() => {

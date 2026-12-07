@@ -14,6 +14,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { diasDeTeste, planOf, reais } from '@/lib/plans';
 import { numero, quando, STATUS } from '@/lib/format';
 import { CartaoRascunho, useRascunho } from '@/components/Rascunho';
+import { aCada } from '@/lib/aCada';
 
 const saudacao = () => {
   const h = new Date().getHours();
@@ -159,7 +160,7 @@ export default function Painel() {
   // a fila se atualiza sozinha: chamado novo entra no topo com uma mola
   useEffect(() => {
     if (!user) return undefined;
-    const t = setInterval(async () => {
+    return aCada(async () => {
       const { data } = await supabase
         .from('conversations')
         .select('id, numero, titulo, motivo, status, lead_nome, last_message_at, prioridade')
@@ -169,7 +170,6 @@ export default function Painel() {
         .limit(5);
       if (data) setFila(data);
     }, 20000);
-    return () => clearInterval(t);
   }, [user]);
 
   const primeiroNome = (nome || '').split(' ')[0];

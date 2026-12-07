@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { AlertTriangle, Bell, CircleCheck, CircleHelp, MessageSquareText } from 'lucide-react';
 import { avisosNovos, marcarVisto } from '@/lib/avisos';
 import { quando } from '@/lib/format';
+import { aCada } from '@/lib/aCada';
 
 export const IconeDoAviso = ({ item, size = 16 }) =>
   item.bom ? <CircleCheck size={size} /> : item.tipo === 'lacuna' ? <CircleHelp size={size} /> : item.origem === 'sistema' ? <AlertTriangle size={size} /> : <MessageSquareText size={size} />;
@@ -21,8 +22,7 @@ export default function AlertasDaConta() {
 
   useEffect(() => {
     carregar();
-    const t = setInterval(carregar, 60000);
-    return () => clearInterval(t);
+    return aCada(carregar, 60000);
   }, [carregar]);
 
   const visto = async (item) => {

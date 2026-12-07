@@ -51,6 +51,8 @@ async function agruparAssuntos(userId: string, dias: number): Promise<{ assuntos
   const res = await anthropic.messages.create({
     model: MODELS.atendimento,
     max_tokens: 6000,
+    // agrupar perguntas por assunto é classificação: pensar pouco dá o mesmo resultado, mais barato
+    ...(MODELS.atendimento === 'claude-haiku-4-5' ? {} : { output_config: { effort: 'low' as const } }),
     system:
       'Você organiza o que clientes perguntaram a um atendente virtual. Agrupe as mensagens por assunto ' +
       '(o que a pessoa queria saber ou resolver), em português do Brasil. Nomes de assunto curtos e concretos, ' +
