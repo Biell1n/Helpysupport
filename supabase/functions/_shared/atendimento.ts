@@ -13,7 +13,7 @@ import { bloquearConversa, TIMEOUT_MAX, TIMEOUT_MIN, textoDoBloqueio } from './b
 import Anthropic from 'npm:@anthropic-ai/sdk@^0.131.0';
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { buscar, categorias } from './busca.ts';
-import { anotarPedido, cancelarPedido, cobrarHorario, fecharPedido, type ItemPedido, MINIMO_COBRANCA, montarItens, valorDaReserva, vendeOnline, LINK_DIAS, RESERVA_ANOTADO_DIAS } from './pedidos.ts';
+import { anotarPedido, cancelarPedido, soFazEntrega, cobrarHorario, fecharPedido, type ItemPedido, MINIMO_COBRANCA, montarItens, valorDaReserva, vendeOnline, LINK_DIAS, RESERVA_ANOTADO_DIAS } from './pedidos.ts';
 import { addUsage, anthropic, emptyUsage, MODELS, textOf, type UsageTotals } from './ai.ts';
 import {
   type AgendaConfig, agendamentosDaConversa, alterarAgendamento, carregarAgenda, descreverAgendamento, hojeNoFuso, horariosLivres, marcar,
@@ -194,6 +194,10 @@ const itensDoCarrinho = (c: NoCarrinho[]): ItemPedido[] =>
  * A regra de frete que o pedido aplica. Frete grátis acima de um valor às vezes fica escrito em
  * Promoções ou em Entrega, e não na regra: aí entra junto, para o pedido cobrar o que o assistente promete.
  */
+/** Só delivery (sem retirada nem atendimento no local), pelo que a ficha diz da entrega e do local. */
+const soEntregaDa = (cfg: Config) =>
+  soFazEntrega(['entrega', 'frete_chat', 'onde_encontrar', 'retirada', 'formato_atendimento', 'endereco'].map((k) => valueOf(cfg, k)));
+
 function regraDeFrete(cfg: Config): string {
   const base = valueOf(cfg, 'frete_chat');
   // a regra já diz a partir de quanto fica grátis: vale ela
@@ -429,7 +433,7 @@ Você monta o pedido aqui e a equipe finaliza. Quando a pessoa disser claramente
     if (!regra) return '';
     const soRetirada = /(s[oó]|apenas|somente)\s+(a\s+)?retirada|retirada\s+(apenas|somente)|n[aã]o\s+(fazemos|faz|temos)\s+entrega/i.test(regra);
     return ` Frete pela regra da empresa: "${regra}". ${soRetirada ? 'Só retirada no local: não ofereça entrega.' : 'O frete é o que fechar_pedido devolve (ela aplica a regra): diga esse valor e não diga que a equipe vai confirmar o frete.'}`;
-  })()}` : ''}
+  })()}${soEntregaDa(cfg) ? ' Este negócio só faz entrega: não existe retirada no local; não ofereça nem aceite retirada.' : ''}` : ''}
 ${loja && !anota ? `
 VENDA PELO CHAT
 Você fecha a compra aqui mesmo. Quando a pessoa disser claramente o que quer (produto e quantidade), ponha no carrinho NA MESMA resposta, sem condicionar a outra pergunta. A conversa tem um carrinho (veja CARRINHO ATUAL): quando a pessoa escolher, trocar ou tirar um produto (ou mudar a quantidade), chame atualizar_carrinho com o carrinho inteiro. Em cada item: se o catálogo traz mais de um preço para ele (por tamanho ou versão, como "Grande 48; Broto 18"), mande em opcao a que a pessoa escolheu (se ela não disse, pergunte antes); o que ela pedir e não muda o preço (cor, sabor, como quer, um recado) vai em obs. O valor de cada item é o que o carrinho devolve: nunca faça a conta de cabeça nem diga um total diferente dele. Se ela mudar a quantidade pelo carrinho, a mudança aparece em CARRINHO ATUAL: foi ela que mudou, então siga com o que está lá, sem perguntar de novo a quantidade. Quando a pessoa decidir comprar: confirme os produtos e as quantidades e resolva a entrega conforme ENTREGA NA VENDA PELO CHAT (abaixo); se for entrega, peça o endereço completo. O frete NÃO é você que calcula: fechar_pedido aplica a regra da empresa e devolve o valor. Nunca prometa calcular frete nem "confirmar a entrega com a equipe" antes de fechar. Com o "pode fechar", chame fechar_pedido e siga a "mensagem" que ela devolve (no chat do site o pedido aparece sozinho na tela como recibo, com o botão de pagar; nos outros canais mande o resumo e o link exatamente como vieram). Depois que o pedido foi fechado, o link tem valor fixo: não ofereça incluir itens "nesse pedido"; se a pessoa quiser mais algo, é um pedido novo. Não fique oferecendo o mesmo produto de novo. Não pergunte a forma de pagamento: no link a pessoa escolhe Pix (com QR code), cartão ou boleto. Nunca invente link nem preço. Quando o pagamento cair, aparece um aviso nesta conversa.
@@ -442,7 +446,7 @@ ${(() => {
     }
     const soRetirada = /(s[oó]|apenas|somente)\s+retirada|n[aã]o\s+(fazemos|faz|temos)\s+entrega/i.test(regra);
     return `Regra da empresa: "${regra}". ${soRetirada ? 'Só retirada no local: não ofereça entrega.' : `Entrega fecha com o frete dessa regra (fechar_pedido calcula).${/retirada/i.test(regra) ? ' Retirada no local também fecha.' : ' Retirada no local só se a pessoa pedir e a ficha permitir.'}`} Com a regra definida, não diga que a entrega ou o frete precisam ser confirmados pela equipe.${/retirada/i.test(regra) && !/\d/.test(regra.replace(/r\$\s*[\d.,]+/gi, '')) ? ' A regra não traz o endereço da retirada: se a pessoa escolher retirar, diga com naturalidade que a loja confirma o endereço e o horário por aqui depois do pagamento (e registre com registrar_lacuna, uma vez).' : ''}`;
-  })()}` : ''}
+  })()}${soEntregaDa(cfg) ? ' Este negócio só faz entrega: não existe retirada no local; não ofereça nem aceite retirada.' : ''}` : ''}
 
 FICHA DO NEGÓCIO${tabelas.length ? ' — vale junto com as tabelas: item que está só aqui também existe; para item que está nas duas, preço e estoque vêm da tabela. As perguntas frequentes daqui são respostas da equipe e valem mais que observações das tabelas' : ' — sua fonte de verdade'}
 ${describeConfig(a.schema, semSenha(cfg)) || '(vazia)'}
@@ -971,7 +975,7 @@ async function executar(r: Rodada, nome: string, args: Record<string, unknown>, 
       if (!Array.isArray(args.itens) || !args.itens.length) {
         args = { ...args, itens: itensDoCarrinho(await carrinhoDaConversa(db, conversationId)) };
       }
-      const anotado = await anotarPedido(db, { ownerId: assistant.owner_id, assistantId: assistant.id, conversationId, teste: r.teste, regraFrete: regraDeFrete(cfg) },
+      const anotado = await anotarPedido(db, { ownerId: assistant.owner_id, assistantId: assistant.id, conversationId, teste: r.teste, regraFrete: regraDeFrete(cfg), soEntrega: soEntregaDa(cfg) },
         args as { itens?: ItemPedido[]; cliente_nome?: string; cliente_contato?: string; entrega?: string; endereco?: string; observacao?: string }, tabelas, catalogoA);
       if ((anotado as { ok?: boolean }).ok) await db.from('conversations').update({ carrinho: [] }).eq('id', conversationId);
       return anotado;
@@ -987,7 +991,7 @@ async function executar(r: Rodada, nome: string, args: Record<string, unknown>, 
       ownerId: assistant.owner_id, assistantId: assistant.id, conversationId,
       negocio: valueOf(cfg, 'nome_negocio'), teste: r.teste,
       baixarEstoque: !/^n[aã]o/i.test(valueOf(cfg, 'venda_estoque')),
-      regraFrete: regraDeFrete(cfg),
+      regraFrete: regraDeFrete(cfg), soEntrega: soEntregaDa(cfg),
     }, args as { itens?: ItemPedido[]; cliente_nome?: string; entrega?: string; endereco?: string; observacao?: string }, tabelas, catalogo);
     // pedido criado: o carrinho vira o pedido
     if ((resultado as { ok?: boolean }).ok) await db.from('conversations').update({ carrinho: [] }).eq('id', conversationId);
