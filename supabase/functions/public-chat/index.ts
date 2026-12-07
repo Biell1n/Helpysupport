@@ -25,7 +25,7 @@ import { alertar, type Assistant, responder, janelaAlinhada } from '../_shared/a
 import { bloqueioAtivo, textoDoBloqueio } from '../_shared/bloqueios.ts';
 import { inicioDoMes, limitePorConversa, planOf, trialExpirado } from '../_shared/plans.ts';
 import { normalizeConfig, sugestoesIniciais, valueOf } from '../_shared/schema.ts';
-import { COBRANCA_EXTRA_PRONTA, MOTIVO_APRENDIZ, MOTIVO_RECADO, recadoPodeSeguir, usarExtra } from '../_shared/extra.ts';
+import { avisarCotaDeAtendimentos, COBRANCA_EXTRA_PRONTA, MOTIVO_APRENDIZ, MOTIVO_RECADO, recadoPodeSeguir, usarExtra } from '../_shared/extra.ts';
 import { ehDoCanal, receberDoCanal } from '../_shared/canal-webhook.ts';
 import { assistenteNoPlano, FORA_DO_PLANO } from '../_shared/limites.ts';
 
@@ -51,7 +51,8 @@ const MUITA_PROCURA =
 const SEM_IA = [MOTIVO_APRENDIZ, MOTIVO_RECADO, 'Passou do limite de mensagens por atendimento.', 'As mensagens do mês do plano acabaram.'];
 const COM_A_EQUIPE = 'Recebemos sua mensagem. Alguém da nossa equipe responde por aqui mesmo.';
 const RECADO =
-  'Obrigado pela mensagem! No momento o atendimento automático está indisponível, mas sua mensagem já chegou para a equipe. Se quiser, deixe aqui seu nome e um contato (WhatsApp ou e-mail) que respondemos por esta mesma conversa.';
+  // só quem entrou com a conta deixa recado por aqui: a equipe já tem o contato da pessoa
+  'Obrigado pela mensagem! No momento o atendimento automático está indisponível, mas ela já chegou para a equipe, que responde por aqui mesmo. Se quiser, já conte tudo o que precisa.';
 
 type ItemCarrinho = { produto: string; quantidade: number; preco: number; subtotal: number };
 type Conversa = {
@@ -377,6 +378,7 @@ Deno.serve(async (req) => {
           const { data: gastou } = profile.creditos_extra > 0 ? await admin.rpc('helpy_gastar_credito', { p_dono: profile.id }) : { data: false };
           if (!gastou && !(await usarExtra(admin, profile, 'atendimento'))) recado = true;
         }
+        if (!aprendiz) await avisarCotaDeAtendimentos(admin, assistant.owner_id, plan, mes, { semIa: recado, testeAcabou: trialExpirado(profile) });
         // sem login não vira recado na fila da equipe (seria a porta do spam)
         if (recado && !cliente) {
           return json({

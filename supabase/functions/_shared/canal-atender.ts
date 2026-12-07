@@ -14,7 +14,7 @@ import { bloqueioAtivo } from './bloqueios.ts';
 import { limitePorConversa, planOf, trialExpirado } from './plans.ts';
 import { assistenteNoPlano, canalNoPlano } from './limites.ts';
 import { type Canal, enviarPeloCanal, noPrivadoDoDiscord, NOMES, perfilInstagram } from './canais.ts';
-import { MOTIVO_APRENDIZ, MOTIVO_RECADO, recadoPodeSeguir, usarExtra } from './extra.ts';
+import { avisarCotaDeAtendimentos, MOTIVO_APRENDIZ, MOTIVO_RECADO, recadoPodeSeguir, usarExtra } from './extra.ts';
 
 const PASSOU_PARA_EQUIPE =
   'Vou passar para alguém da equipe continuar daqui. É só aguardar: respondemos por aqui mesmo.';
@@ -105,6 +105,7 @@ export async function atenderNoCanal(
         const { data: gastou } = profile.creditos_extra > 0 ? await db.rpc('helpy_gastar_credito', { p_dono: profile.id }) : { data: false };
         if (!gastou && !(await usarExtra(db, profile, 'atendimento'))) recado = true;
       }
+      await avisarCotaDeAtendimentos(db, canal.owner_id, plan, mes, { semIa: recado, testeAcabou: trialExpirado(profile) });
     }
     // o Instagram só manda um número: o nome e o @ da pessoa vêm do perfil
     if (canal.tipo === 'instagram' && !contato.nome && !contato.rotulo) {
