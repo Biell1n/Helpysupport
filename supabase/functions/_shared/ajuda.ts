@@ -310,7 +310,9 @@ Para continuar com o atendimento automático:
 - Ligue o **uso extra** em Plano (paga só o que passar, até o limite que você escolher), ou
 - Mude para um plano maior.
 
-Você recebe aviso quando chega em 80% da cota.`,
+No teste grátis não existe uso extra: para continuar, escolha um plano em Plano.
+
+Conversas do modo "Só aprendendo" (a equipe atende e o assistente observa) não gastam a cota. Você recebe aviso quando chega em 80% da cota e quando ela acaba.`,
   },
   {
     id: 'assinar-trocar',
