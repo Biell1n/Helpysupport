@@ -6,6 +6,9 @@ import { useToast } from '@/components/Toasts';
 import { Confirmar } from '@/components/Modal';
 import { quando } from '@/lib/format';
 
+/** Quantas respostas aprendidas o assistente usa (as mais recentes; o mesmo número do servidor). */
+const LIMITE_EM_USO = 60;
+
 /** Uma coisa que o assistente aprendeu: dá para corrigir o texto ou apagar. */
 function Item({ item, onSalvar, onApagar }) {
   const [editando, setEditando] = useState(false);
@@ -181,6 +184,11 @@ export default function Aprendizado() {
           <GraduationCap size={36} />
           <h3>Nada aprendido ainda</h3>
           <p>Ele aprende sozinho: quando alguém da equipe responde um cliente em Atendimentos e a conversa é encerrada, as respostas que servem para os próximos aparecem aqui em alguns minutos.</p>
+        </div>
+      )}
+      {lista?.length > LIMITE_EM_USO && (
+        <div className="alert alert-aviso" style={{ marginBottom: 12 }}>
+          <span>Ele usa as {LIMITE_EM_USO} respostas mais recentes. As mais antigas (no fim da lista) ficam guardadas, mas não entram nas conversas: apague as que não servem mais ou passe as importantes para a ficha, em Editar.</span>
         </div>
       )}
       <div className="stack-sm">
