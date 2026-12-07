@@ -1643,6 +1643,23 @@ async function planilhaParaTabela(ctx: Ctx, a: Anexo): Promise<string | null> {
   ].filter(Boolean).join('\n\n');
 }
 
+/** Tipo de verdade pelo começo do arquivo (PDF e imagens); null se não for nenhum desses. */
+function tipoReal(b64: string): string | null {
+  let ini = '';
+  try {
+    ini = atob(b64.replace(/^data:[^,]*,/, '').slice(0, 1400)); // o %PDF pode vir até o byte 1024
+  } catch {
+    return null;
+  }
+  const c = (i: number) => ini.charCodeAt(i);
+  if (c(0) === 0x89 && ini.slice(1, 4) === 'PNG') return 'image/png';
+  if (c(0) === 0xff && c(1) === 0xd8) return 'image/jpeg';
+  if (ini.startsWith('GIF8')) return 'image/gif';
+  if (ini.startsWith('RIFF') && ini.slice(8, 12) === 'WEBP') return 'image/webp';
+  if (ini.slice(0, 1024).includes('%PDF')) return 'application/pdf';
+  return null;
+}
+
 function validarAnexos(bruto: unknown): Anexo[] {
   if (!Array.isArray(bruto) || !bruto.length) return [];
   if (bruto.length > MAX_ANEXOS) throw new UserError(`Mande até ${MAX_ANEXOS} arquivos por mensagem.`);
@@ -1655,6 +1672,15 @@ function validarAnexos(bruto: unknown): Anexo[] {
       throw new UserError(`"${nome}": mande PDF, imagem (PNG, JPG), planilha (.xlsx ou .csv) ou texto. Documento do Word: salve como PDF.`);
     }
     if (!dados || dados.length > MAX_ANEXO_B64) throw new UserError(`"${nome}" passa de 6 MB.`);
+    // arquivo corrompido: a IA recusava e a pessoa via "algo deu errado". Imagem com a extensão trocada
+    // (PNG salvo como .jpg) vale, com o tipo certo
+    if (tipo === 'application/pdf' || tipo.startsWith('image/')) {
+      const real = tipoReal(dados);
+      if (!real || (tipo === 'application/pdf') !== (real === 'application/pdf')) {
+        throw new UserError(`Não consegui abrir "${nome}": o arquivo parece corrompido ou não é ${tipo === 'application/pdf' ? 'um PDF' : 'uma imagem'} de verdade. Confira se ele abre no seu computador e mande de novo.`);
+      }
+      return { nome, tipo: real, dados };
+    }
     return { nome, tipo, dados };
   });
 }
@@ -1873,7 +1899,11 @@ async function chat(s: Session, userText: string, ctx: Ctx, anexos: Anexo[] = []
     const naUltima = palavras(ultima);
     const antes = falas.slice(0, -1).filter((t) => {
       if (t.length < 80 && /^(vou|deixa eu|já|pronto|ok|certo|beleza|anotado|gravando)/i.test(t.trim())) return false;
+      // confirmação curta de uma mudança que a última fala já repete com outras palavras ("Corrigido: grátis acima de 150")
+      if (t.length < 160 && /^(corrigid|atualiz|mudei|troquei|ajustei|feito|anotei|gravei)/i.test(t.trim())) return false;
       const ps = [...palavras(t)];
+      const numeros = ps.filter((w) => /\d/.test(w));
+      if (t.length < 160 && numeros.length && numeros.every((w) => naUltima.has(w))) return false;
       return ps.length > 0 && ps.filter((w) => naUltima.has(w)).length / ps.length < 0.6;
     });
     if (antes.length) reply = [...antes, ultima].join('\n\n');
