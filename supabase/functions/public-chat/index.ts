@@ -21,7 +21,7 @@
 import { corsHeaders, json, UserError } from '../_shared/cors.ts';
 import { admin, profileOf, requireUser, userFrom, usoDoMes } from '../_shared/db.ts';
 import { logUsage } from '../_shared/ai.ts';
-import { alertar, type Assistant, responder, janelaAlinhada } from '../_shared/atendimento.ts';
+import { alertar, type Assistant, janelaAlinhada, responder, semDadosDeCartao } from '../_shared/atendimento.ts';
 import { bloqueioAtivo, textoDoBloqueio } from '../_shared/bloqueios.ts';
 import { limitePorConversa, planOf, trialExpirado } from '../_shared/plans.ts';
 import { normalizeConfig, sugestoesIniciais, valueOf } from '../_shared/schema.ts';
@@ -310,7 +310,8 @@ Deno.serve(async (req) => {
     if (action !== 'message') throw new UserError(`Ação desconhecida: ${action}`);
 
     // ================= mensagem do visitante =================
-    const texto = String(body.content ?? '').trim().slice(0, MAX_CHARS);
+    // número de cartão e CVV não ficam guardados nem vão para a IA
+    const texto = semDadosDeCartao(String(body.content ?? '').trim().slice(0, MAX_CHARS));
     if (!texto) throw new UserError('Mensagem vazia.');
 
     const profile = await profileOf(assistant.owner_id);

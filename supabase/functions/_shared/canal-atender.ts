@@ -8,7 +8,7 @@
 
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { logUsage } from './ai.ts';
-import { alertar, type Assistant, responder, janelaAlinhada } from './atendimento.ts';
+import { alertar, type Assistant, janelaAlinhada, responder, semDadosDeCartao } from './atendimento.ts';
 import { profileOf, usoDoMes } from './db.ts';
 import { bloqueioAtivo } from './bloqueios.ts';
 import { limitePorConversa, planOf, trialExpirado } from './plans.ts';
@@ -48,7 +48,7 @@ export async function atenderNoCanal(
   contato: { id: string; nome?: string | null; telefone?: string | null; rotulo?: string | null },
   texto: string,
 ): Promise<string | null> {
-  texto = texto.trim().slice(0, 2000);
+  texto = semDadosDeCartao(texto.trim().slice(0, 2000)); // cartão e CVV não ficam guardados nem vão para a IA
   if (!texto) return null;
 
   const { data: assistant } = await db.from('assistants').select('*').eq('id', canal.assistant_id).maybeSingle();
