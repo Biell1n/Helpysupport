@@ -70,7 +70,7 @@ export async function usarExtra(db: SupabaseClient, p: PerfilExtra, tipo: 'atend
 export async function avisarCotaDeAtendimentos(
   db: SupabaseClient,
   ownerId: string,
-  plan: Pick<Plan, 'nome' | 'atendimentos'>,
+  plan: Pick<Plan, 'id' | 'nome' | 'atendimentos'>,
   usados: number,
   o: { semIa: boolean; testeAcabou: boolean },
 ) {
@@ -84,12 +84,36 @@ export async function avisarCotaDeAtendimentos(
   } else if (o.semIa) {
     await alertar(db, ownerId, {
       origem: 'sistema', unico: true, chave: `atend100:${mes}`, assunto: 'Os atendimentos do mês acabaram',
-      detalhe: `O plano ${plan.nome} inclui ${plan.atendimentos} atendimentos por mês. Até o mês virar, ${ondeVai}. Para o assistente voltar a responder, ${COBRANCA_EXTRA_PRONTA ? 'ligue o uso extra ou ' : ''}mude de plano em Plano.`,
+      detalhe: plan.id === 'trial'
+        ? `O teste grátis inclui ${plan.atendimentos} atendimentos. Agora ${ondeVai}. Para o assistente voltar a responder, escolha um plano em Plano.`
+        : `O plano ${plan.nome} inclui ${plan.atendimentos} atendimentos por mês. Até o mês virar, ${ondeVai}. Para o assistente voltar a responder, ${COBRANCA_EXTRA_PRONTA ? 'ligue o uso extra ou ' : ''}mude de plano em Plano.`,
     });
   } else if (usados + 1 >= Math.ceil(plan.atendimentos * 0.8) && usados < plan.atendimentos) {
     await alertar(db, ownerId, {
       origem: 'sistema', unico: true, chave: `atend80:${mes}`, assunto: 'Você já usou 80% dos atendimentos do mês',
-      detalhe: `Foram ${usados + 1} de ${plan.atendimentos} atendimentos no plano ${plan.nome}. Quando acabar, ${ondeVai}${COBRANCA_EXTRA_PRONTA ? ', a não ser que o uso extra esteja ligado' : ''}. Veja em Plano.`,
+      detalhe: `Foram ${usados + 1} de ${plan.atendimentos} atendimentos no plano ${plan.nome}. Quando acabar, ${ondeVai}${COBRANCA_EXTRA_PRONTA && plan.id !== 'trial' ? ', a não ser que o uso extra esteja ligado' : ''}. Veja em Plano.`,
+    });
+  }
+}
+
+/** Avisos da cota de mensagens ao dono (site e canais): aos 80% e quando acaba. */
+export async function avisarCotaDeMensagens(
+  db: SupabaseClient,
+  ownerId: string,
+  plan: Pick<Plan, 'id' | 'nome' | 'mensagens'>,
+  usadas: number,
+  acabou: boolean,
+) {
+  const mes = inicioDoMes().slice(0, 7);
+  if (acabou) {
+    await alertar(db, ownerId, {
+      origem: 'sistema', unico: true, chave: `cota100:${mes}`, assunto: 'As mensagens do mês acabaram',
+      detalhe: `O plano ${plan.nome} inclui ${plan.mensagens} mensagens de clientes por mês. Até o mês virar, as conversas novas vão para a equipe. Para continuar com o atendimento automático, ${plan.id === 'trial' ? 'escolha um plano em Plano' : `${COBRANCA_EXTRA_PRONTA ? 'ligue o uso extra ou ' : ''}mude de plano em Plano`}.`,
+    });
+  } else if (usadas >= Math.ceil(plan.mensagens * 0.8) && usadas <= plan.mensagens) {
+    await alertar(db, ownerId, {
+      origem: 'sistema', unico: true, chave: `cota80:${mes}`, assunto: 'Você já usou 80% das mensagens do mês',
+      detalhe: `Foram ${usadas} de ${plan.mensagens} mensagens de clientes no plano ${plan.nome}. Quando acabar, a equipe passa a responder pelos chamados até o mês virar${COBRANCA_EXTRA_PRONTA && plan.id !== 'trial' ? ', a não ser que o uso extra esteja ligado' : ''}. Veja em Plano.`,
     });
   }
 }
