@@ -86,6 +86,9 @@ export function precosPorOpcao(v: unknown): { rotulo: string; preco: number }[] 
   return out;
 }
 
+/** Combinado do pedido inteiro (dia ou horário de entrega, troco, referência), sem pontuação sobrando no fim. */
+const observacaoDo = (args: { observacao?: string }) => String(args.observacao ?? '').trim().replace(/[.\s]+$/, '').slice(0, 300) || null;
+
 /** O nome do item como vai para o pedido: com a opção escolhida e a observação. */
 const nomeNoPedido = (nome: string, opcao: string, obs: string) => {
   const base = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[()]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -367,7 +370,7 @@ export async function cancelarPedido(db: SupabaseClient, ownerId: string, pedido
 export async function anotarPedido(
   db: SupabaseClient,
   ctx: { ownerId: string; assistantId: string; conversationId: string; teste: boolean; regraFrete?: string },
-  args: { itens?: ItemPedido[]; cliente_nome?: string; cliente_contato?: string; entrega?: string; endereco?: string },
+  args: { itens?: ItemPedido[]; cliente_nome?: string; cliente_contato?: string; entrega?: string; endereco?: string; observacao?: string },
   tabelas: TabelaPedido[],
   catalogo: Record<string, string>[],
 ) {
@@ -434,7 +437,7 @@ export async function anotarPedido(
   const { data: ped, error } = await db.from('pedidos').insert({
     owner_id: ctx.ownerId, assistant_id: ctx.assistantId, conversation_id: ctx.conversationId,
     itens, total, status: 'anotado', cliente_nome: nome, cliente_contato: contato || null, numero: 0,
-    entrega, endereco: entrega === 'entrega' ? endereco : null, frete,
+    entrega, endereco: entrega === 'entrega' ? endereco : null, frete, observacao: observacaoDo(args),
   }).select('id, numero').single();
   if (error || !ped) throw error ?? new Error('pedido não anotado');
   if (!ctx.teste) {
@@ -442,7 +445,7 @@ export async function anotarPedido(
       owner_id: ctx.ownerId, assistant_id: ctx.assistantId, conversation_id: ctx.conversationId, origem: 'sistema',
       chave: `pedido:anotado:${ped.id}`,
       assunto: `Pedido nº ${ped.numero} anotado: ${reais(total)}`,
-      detalhe: `${nome}${contato ? ` (${contato})` : ''} pediu ${itens.map((i) => `${i.quantidade}x ${i.produto}`).join(', ')}${entrega === 'retirada' ? ', para retirar' : entrega === 'entrega' ? `, entrega em ${endereco}` : ''}. Combine o pagamento e marque como finalizado em Pedidos.`,
+      detalhe: `${nome}${contato ? ` (${contato})` : ''} pediu ${itens.map((i) => `${i.quantidade}x ${i.produto}`).join(', ')}${entrega === 'retirada' ? ', para retirar' : entrega === 'entrega' ? `, entrega em ${endereco}` : ''}.${observacaoDo(args) ? ` Obs.: ${observacaoDo(args)}.` : ''} Combine o pagamento e marque como finalizado em Pedidos.`,
     }).then(() => {}, () => {});
     // chat do site: o pedido anotado também vira um recibo na conversa (sem botão de pagar)
     const { data: conv } = await db.from('conversations').select('canal_id').eq('id', ctx.conversationId).maybeSingle();
@@ -539,7 +542,7 @@ export async function estoqueFaltando(db: SupabaseClient, pedidoId: string, reab
 export async function fecharPedido(
   db: SupabaseClient,
   ctx: { ownerId: string; assistantId: string; conversationId: string; negocio: string; teste: boolean; baixarEstoque: boolean; regraFrete?: string },
-  args: { itens?: ItemPedido[]; cliente_nome?: string; entrega?: string; endereco?: string },
+  args: { itens?: ItemPedido[]; cliente_nome?: string; entrega?: string; endereco?: string; observacao?: string },
   tabelas: TabelaPedido[],
   catalogo: Record<string, string>[],
 ) {
@@ -607,7 +610,7 @@ export async function fecharPedido(
   const { data: ped, error } = await db.from('pedidos').insert({
     owner_id: ctx.ownerId, assistant_id: ctx.assistantId, conversation_id: ctx.conversationId,
     itens, total, cliente_nome: String(args.cliente_nome ?? '').trim().slice(0, 120) || null, numero: 0,
-    entrega, endereco: entrega === 'entrega' ? endereco : null, frete,
+    entrega, endereco: entrega === 'entrega' ? endereco : null, frete, observacao: observacaoDo(args),
   }).select('id, numero').single();
   if (error || !ped) throw error ?? new Error('pedido não criado');
 
