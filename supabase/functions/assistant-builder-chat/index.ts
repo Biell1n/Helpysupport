@@ -1433,7 +1433,7 @@ function docState(s: Session): string {
     linhas.push(`\nRoteiro do atendimento (o que o assistente precisa saber para resolver os pedidos mais comuns): ${pend.length ? `PENDENTE → ${pend.map((r) => `${r.k}: ${r.texto}`).join(' · ')}` : 'tudo resolvido'}${roteiro.some((r) => r.feito) ? ` · resolvido: ${roteiro.filter((r) => r.feito).map((r) => r.texto).join(' · ')}` : ''}`);
   }
   for (const l of s.meta.leituras_zap ?? []) {
-    linhas.push(`\nConversa do WhatsApp que o dono mandou ("${l.nome}"), resumo já sem dados pessoais. É fonte: confira se tudo o que serve está no documento antes de perguntar algo que já está aqui.\n${l.resumo}`);
+    linhas.push(`\nConversa do WhatsApp que o dono mandou ("${l.nome}"), resumo já sem dados pessoais. É fonte: confira se tudo o que serve está no documento antes de perguntar algo que já está aqui. Se já perguntou se os valores desta conversa ainda valem, não pergunte de novo: sem resposta do dono, o que está gravado vale.\n${l.resumo}`);
   }
   // ligada pela ficha (botão), ainda com os campos genéricos: o construtor deixa sob medida antes de perguntar
   if (s.meta.venda_inteligente && !(s.meta.extra_fields.venda ?? []).length && !VENDA_INTELIGENTE.fields.some((f) => s.meta.core_labels[f.key])) {
@@ -1906,7 +1906,19 @@ async function chat(s: Session, userText: string, ctx: Ctx, anexos: Anexo[] = []
       if (t.length < 160 && numeros.length && numeros.every((w) => naUltima.has(w))) return false;
       return ps.length > 0 && ps.filter((w) => naUltima.has(w)).length / ps.length < 0.6;
     });
-    if (antes.length) reply = [...antes, ultima].join('\n\n');
+    // das falas anteriores fica o conteúdo (ex.: uma simulação); as perguntas valem só as da última,
+    // senão a resposta somava as perguntas de cada rodada (4, 5 de uma vez)
+    const semPerguntas = (t: string) => t
+      .split('\n')
+      // linha de diálogo de simulação ("- Cliente: tem ração?") fica inteira
+      .map((linha) => (/^\s*([-•*>]|\p{Lu}\p{L}{1,20}:\s)/u.test(linha)
+        ? linha
+        : linha.split(/(?<=[.!?])\s+/).filter((f) => !/\?\s*$/.test(f.trim()) && !/^pode responder tudo junto/i.test(f.trim())).join(' ')))
+      .filter((linha, i, todas) => linha.trim() || (i > 0 && todas[i - 1].trim()))
+      .join('\n')
+      .trim();
+    const conteudo = antes.map(semPerguntas).filter(Boolean);
+    if (conteudo.length) reply = [...conteudo, ultima].join('\n\n');
   }
 
   conferirGrupo(s); // com o que esta mensagem gravou: ela respondeu o grupo anterior?
