@@ -63,6 +63,37 @@ export async function usarExtra(db: SupabaseClient, p: PerfilExtra, tipo: 'atend
   return false;
 }
 
+/**
+ * Avisos da cota de atendimentos (conversas novas) ao dono: aos 80%, quando acaba e quando o
+ * teste grátis termina. Sem isso o assistente para de responder e o dono só descobre pela fila.
+ */
+export async function avisarCotaDeAtendimentos(
+  db: SupabaseClient,
+  ownerId: string,
+  plan: Pick<Plan, 'nome' | 'atendimentos'>,
+  usados: number,
+  o: { semIa: boolean; testeAcabou: boolean },
+) {
+  const mes = inicioDoMes().slice(0, 7);
+  const ondeVai = 'as conversas novas chegam como recado para a equipe em Atendimentos (quem não entrou com a conta é convidado a entrar para deixar o recado)';
+  if (o.testeAcabou) {
+    await alertar(db, ownerId, {
+      origem: 'sistema', unico: true, chave: `teste:fim:${mes}`, assunto: 'O teste grátis terminou e o assistente parou de responder',
+      detalhe: `Agora ${ondeVai}. Escolha um plano em Plano para ele voltar a atender sozinho.`,
+    });
+  } else if (o.semIa) {
+    await alertar(db, ownerId, {
+      origem: 'sistema', unico: true, chave: `atend100:${mes}`, assunto: 'Os atendimentos do mês acabaram',
+      detalhe: `O plano ${plan.nome} inclui ${plan.atendimentos} atendimentos por mês. Até o mês virar, ${ondeVai}. Para o assistente voltar a responder, ${COBRANCA_EXTRA_PRONTA ? 'ligue o uso extra ou ' : ''}mude de plano em Plano.`,
+    });
+  } else if (usados + 1 >= Math.ceil(plan.atendimentos * 0.8) && usados < plan.atendimentos) {
+    await alertar(db, ownerId, {
+      origem: 'sistema', unico: true, chave: `atend80:${mes}`, assunto: 'Você já usou 80% dos atendimentos do mês',
+      detalhe: `Foram ${usados + 1} de ${plan.atendimentos} atendimentos no plano ${plan.nome}. Quando acabar, ${ondeVai}${COBRANCA_EXTRA_PRONTA ? ', a não ser que o uso extra esteja ligado' : ''}. Veja em Plano.`,
+    });
+  }
+}
+
 /** Motivo gravado na conversa que chegou com a cota esgotada (o painel não consegue mudar). */
 /** Conversa que foi direto para a equipe porque o assistente está em modo aprendiz. */
 export const MOTIVO_APRENDIZ = 'O assistente está aprendendo: a equipe atende e ele observa.';
