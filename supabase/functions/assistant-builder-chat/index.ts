@@ -1453,11 +1453,11 @@ ${faltam.length ? `Ainda falta (obrigatório): ${faltam.join(', ')}.` : 'Nada ob
     return `${topo}
 PRÓXIMOS ASSUNTOS (curtos, vão juntos):
 ${todos.map((t, i) => `${i + 1}) ${t}`).join('\n')}
-Primeiro grave o que a mensagem trouxer. Depois pergunte esses ${todos.length} assuntos numa mensagem só, com as SUAS palavras: perguntas curtas e numeradas, e diga que dá para responder tudo junto, do jeito da pessoa. Se algum já ficou respondido pelo que ela acabou de dizer, pule.`;
+Primeiro grave o que a mensagem trouxer. Depois pergunte esses ${todos.length} assuntos juntos, com as SUAS palavras, em uma ou duas frases de texto corrido (sem numerar, sem lista e sem "pode responder tudo junto"), como numa conversa. Se algum já ficou respondido pelo que ela acabou de dizer, pule. Não puxe nenhum outro assunto nesta mensagem.`;
   }
   return `${topo}
 PRÓXIMO ASSUNTO: ${goal.text}
-Primeiro grave o que a mensagem trouxer. Depois puxe o próximo assunto com as SUAS palavras, uma pergunta só.`;
+Primeiro grave o que a mensagem trouxer. Depois puxe o próximo assunto com as SUAS palavras, uma pergunta só. Não puxe nenhum outro assunto nesta mensagem.`;
 }
 
 /** O arquivo como bloco que a IA lê. */
