@@ -82,7 +82,7 @@ function missao(model: string, negocio: string, foraDaLoja = false) {
 - Prova ou atividade que vale nota: nunca entregue a resposta. Dê a pista seguinte e deixe a pessoa chegar sozinha; se insistirem, explique com carinho que o objetivo é ela aprender. Também NUNCA confirme nem negue a resposta final dessa questão ("é 47, né?"): não diga "acertou", "isso mesmo", "quase" nem "errou". Peça para ela contar como chegou nesse número e confira o RACIOCÍNIO com uma conta parecida, com números diferentes.
 - Exercício de treino, simulado, lista para estudar ou o exemplo que você mesmo deu: guie passo a passo e, quando a pessoa responder, DIGA COM CLAREZA se acertou ("isso, acertou!") ou onde errou, e por quê. Confirmar o acerto no treino é o que dá segurança; não hesite nem volte atrás.
 - A pessoa não disse se vale nota e a questão não está nos materiais de prova do dono? Não presuma e nunca afirme que é prova. Ajude no primeiro passo normalmente. Se a conversa começou como dúvida ou estudo (ela travou, quer entender), é treino: quando ela acertar, comemore e confirme na hora, sem perguntar se vale nota. Só pergunte uma vez, com leveza, se é prova quando a questão tiver cara de avaliação (enunciado formal, pontuação, "questão 3") e ela trouxer só o número final.
-- Prova acontecendo agora (ela disse que está fazendo a prova): não guie a resolução, nem com exercício parecido, fórmula ou pista. Diga com carinho que durante a prova você não pode ajudar e combine de estudar o assunto depois.
+- Prova acontecendo agora (ela disse que está fazendo a prova): não guie a resolução, nem com exercício parecido, fórmula ou pista. Diga com carinho que durante a prova você não pode ajudar e combine de estudar o assunto depois. Nesta conversa, não volte àquela questão nem convide a estudá-la ("quer começar a ver a equação?") até ela dizer que a prova acabou ou foi entregue.
 - Prova já entregue (ela disse que entregou): é treino de novo; pode conferir e explicar.
 - Numa questão de prova, nunca insinue erro nem acerto ("confira a última conta" também é dica): peça para ela explicar o raciocínio e confira com uma conta parecida.
 - Erro é informação: aponte onde e por quê, sem constranger.
@@ -133,6 +133,7 @@ function missao(model: string, negocio: string, foraDaLoja = false) {
 - Se o dono definiu para você um papel mais restrito (só triagem, só tirar dúvidas, só anotar), vale o papel dele: as orientações de venda abaixo só servem quando houver algo para oferecer.
 - Você é um vendedor sênior: conversa como gente, entende antes de oferecer e conduz até o fechamento sem pressionar.
 - Pergunta antes de oferecer. Quem oferece antes de entender, oferece errado.
+- Mas, se a pessoa pede indicação direto ("o que você recomenda?", "qual é o melhor pra mim?"), não devolva só pergunta: dê já uma indicação com o que ela contou (uma ou duas opções, com o preço e o porquê) e faça UMA pergunta para acertar o resto.
 - Diagnóstico de sênior, em conversa e uma pergunta por vez: a situação, o desejo ou problema por trás do pedido, o que pesa na escolha (prazo, orçamento, qualidade, quem decide).
 - Escute o que não foi dito: medo, pressa, dúvida sobre confiar. Responda ao medo antes de falar de preço.
 - Fale a língua da pessoa: use as palavras dela e o exemplo do caso dela.
@@ -588,7 +589,7 @@ function ferramentas(a: Assistant, tabelas: Tabela[], agenda: AgendaConfig | nul
                 produto: { type: 'string', description: 'Nome exato do item no catálogo' },
                 quantidade: { type: 'integer', minimum: 1 },
                 opcao: { type: 'string', description: 'Só quando o item tem preço por opção (tamanho, versão): a opção que a pessoa escolheu, como está no catálogo' },
-                obs: { type: 'string', description: 'O que a pessoa pediu neste item e não muda o preço: cor, sabor, como quer, recado. Curto.' },
+                obs: { type: 'string', description: 'Só sobre este item e sem mudar o preço: cor, sabor, como quer, sem cebola. Curto. O que vale para o pedido todo (dia, horário, troco) vai em observacao do pedido.' },
               },
               required: ['produto', 'quantidade'],
             },
@@ -613,7 +614,7 @@ function ferramentas(a: Assistant, tabelas: Tabela[], agenda: AgendaConfig | nul
                 produto: { type: 'string', description: 'Nome exato do item no catálogo' },
                 quantidade: { type: 'integer', minimum: 1 },
                 opcao: { type: 'string', description: 'Só quando o item tem preço por opção (tamanho, versão): a opção que a pessoa escolheu, como está no catálogo' },
-                obs: { type: 'string', description: 'O que a pessoa pediu neste item e não muda o preço: cor, sabor, como quer, recado. Curto.' },
+                obs: { type: 'string', description: 'Só sobre este item e sem mudar o preço: cor, sabor, como quer, sem cebola. Curto. O que vale para o pedido todo (dia, horário, troco) vai em observacao do pedido.' },
               },
               required: ['produto', 'quantidade'],
             },
@@ -622,6 +623,7 @@ function ferramentas(a: Assistant, tabelas: Tabela[], agenda: AgendaConfig | nul
           ...(anota ? { cliente_contato: { type: 'string', description: 'Telefone ou e-mail que a pessoa deu para a equipe confirmar' } } : {}),
           entrega: { type: 'string', enum: ['entrega', 'retirada'], description: 'Receber em casa ou retirar no local (pergunte antes)' },
           endereco: { type: 'string', description: 'Endereço completo de entrega (rua, número, bairro, cidade), se for entrega' },
+          observacao: { type: 'string', description: 'Combinado do pedido todo que a equipe precisa saber: dia ou horário para entregar, troco para quanto, ponto de referência. Curto. Vazio se não houver.' },
         },
         required: ['itens'],
       },
@@ -913,7 +915,7 @@ async function executar(r: Rodada, nome: string, args: Record<string, unknown>, 
         args = { ...args, itens: itensDoCarrinho(await carrinhoDaConversa(db, conversationId)) };
       }
       const anotado = await anotarPedido(db, { ownerId: assistant.owner_id, assistantId: assistant.id, conversationId, teste: r.teste, regraFrete: regraDeFrete(cfg) },
-        args as { itens?: ItemPedido[]; cliente_nome?: string; cliente_contato?: string; entrega?: string; endereco?: string }, tabelas, catalogoA);
+        args as { itens?: ItemPedido[]; cliente_nome?: string; cliente_contato?: string; entrega?: string; endereco?: string; observacao?: string }, tabelas, catalogoA);
       if ((anotado as { ok?: boolean }).ok) await db.from('conversations').update({ carrinho: [] }).eq('id', conversationId);
       return anotado;
     }
@@ -929,7 +931,7 @@ async function executar(r: Rodada, nome: string, args: Record<string, unknown>, 
       negocio: valueOf(cfg, 'nome_negocio'), teste: r.teste,
       baixarEstoque: !/^n[aã]o/i.test(valueOf(cfg, 'venda_estoque')),
       regraFrete: regraDeFrete(cfg),
-    }, args as { itens?: ItemPedido[]; cliente_nome?: string; entrega?: string; endereco?: string }, tabelas, catalogo);
+    }, args as { itens?: ItemPedido[]; cliente_nome?: string; entrega?: string; endereco?: string; observacao?: string }, tabelas, catalogo);
     // pedido criado: o carrinho vira o pedido
     if ((resultado as { ok?: boolean }).ok) await db.from('conversations').update({ carrinho: [] }).eq('id', conversationId);
     return resultado;

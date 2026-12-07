@@ -44,7 +44,7 @@ export default function Pedidos() {
   const carregar = useCallback(async () => {
     const { data, error } = await supabase
       .from('pedidos')
-      .select('id, numero, tipo, itens, total, status, cliente_nome, cliente_contato, link_url, forma, pago_em, criado_em, conversation_id, entrega, endereco, frete, assistant_id')
+      .select('id, numero, tipo, itens, total, status, cliente_nome, cliente_contato, link_url, forma, pago_em, criado_em, conversation_id, entrega, endereco, frete, observacao, assistant_id')
       .order('criado_em', { ascending: false })
       .limit(200);
     // erro não vira "nenhum pedido ainda": mostra o aviso e deixa tentar de novo
@@ -200,6 +200,7 @@ export default function Pedidos() {
                       </li>
                     ))}
                   </ul>
+                  {p.observacao && <p className="faint pedido-entrega">Obs.: {p.observacao}</p>}
                   {(p.entrega || p.frete != null) && (
                     <p className="faint pedido-entrega">
                       {p.entrega === 'retirada' ? 'Retirada no local' : `Entrega${p.endereco ? `: ${p.endereco}` : ''}`}
