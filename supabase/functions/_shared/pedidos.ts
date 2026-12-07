@@ -272,6 +272,18 @@ async function criarLink(conta: ClienteAsaas, pedidoId: string, nome: string, de
  * não dá para ler com segurança (vários valores sem um padrão conhecido) vale
  * como "sem frete definido": o pedido com entrega não fecha e a empresa é avisada.
  */
+/** Negócio só de entrega (delivery, sem atendimento no local): o pedido não fecha como retirada. */
+const SO_ENTREGA = {
+  erro: 'O pedido NÃO foi anotado: este negócio só faz entrega, não tem retirada no local.',
+  mensagem: 'Diga com naturalidade que aqui é só entrega (não tem retirada) e peça o endereço completo para fechar.',
+};
+
+/** Pela ficha: o negócio só entrega (delivery, sem atendimento no local nem retirada). */
+export function soFazEntrega(textos: string[]): boolean {
+  const t = textos.join(' \n ').toLowerCase();
+  return /(s[oó]|apenas|somente)\s+(delivery|por entrega|com entrega|atendemos por entrega)|sem\s+(atendimento\s+(no|presencial|na loja)|retirada|balc[aã]o)|n[aã]o\s+(temos|fazemos|tem|faz|aceitamos)\s+retirada|retirada\s+n[aã]o|n[aã]o\s+(tem|temos)\s+(loja f[ií]sica|atendimento no local)/.test(t);
+}
+
 export function freteDaRegra(regra: string, subtotal: number): { valor: number | null; soRetirada: boolean } {
   const r = regra.toLowerCase();
   if (!r.trim()) return { valor: null, soRetirada: false };
@@ -369,7 +381,7 @@ export async function cancelarPedido(db: SupabaseClient, ownerId: string, pedido
  */
 export async function anotarPedido(
   db: SupabaseClient,
-  ctx: { ownerId: string; assistantId: string; conversationId: string; teste: boolean; regraFrete?: string },
+  ctx: { ownerId: string; assistantId: string; conversationId: string; teste: boolean; regraFrete?: string; soEntrega?: boolean },
   args: { itens?: ItemPedido[]; cliente_nome?: string; cliente_contato?: string; entrega?: string; endereco?: string; observacao?: string },
   tabelas: TabelaPedido[],
   catalogo: Record<string, string>[],
@@ -387,6 +399,7 @@ export async function anotarPedido(
   // frete sai da regra da empresa (nunca da conta da IA); sem regra, fica a combinar com a equipe
   const regra = freteDaRegra(ctx.regraFrete ?? '', subtotal);
   const entrega = args.entrega === 'retirada' || regra.soRetirada ? 'retirada' : args.entrega === 'entrega' ? 'entrega' : null;
+  if (entrega === 'retirada' && ctx.soEntrega) return SO_ENTREGA;
   const endereco = String(args.endereco ?? '').trim().slice(0, 300);
   const frete = entrega === 'entrega' && regra.valor != null ? regra.valor : null;
   const total = Math.round((subtotal + (frete ?? 0)) * 100) / 100;
@@ -541,7 +554,7 @@ export async function estoqueFaltando(db: SupabaseClient, pedidoId: string, reab
 
 export async function fecharPedido(
   db: SupabaseClient,
-  ctx: { ownerId: string; assistantId: string; conversationId: string; negocio: string; teste: boolean; baixarEstoque: boolean; regraFrete?: string },
+  ctx: { ownerId: string; assistantId: string; conversationId: string; negocio: string; teste: boolean; baixarEstoque: boolean; regraFrete?: string; soEntrega?: boolean },
   args: { itens?: ItemPedido[]; cliente_nome?: string; entrega?: string; endereco?: string; observacao?: string },
   tabelas: TabelaPedido[],
   catalogo: Record<string, string>[],
@@ -574,6 +587,7 @@ export async function fecharPedido(
   // entrega ou retirada: o frete sai da regra da empresa, nunca da conversa
   const regra = freteDaRegra(ctx.regraFrete ?? '', subtotal);
   const entrega = args.entrega === 'retirada' || regra.soRetirada ? 'retirada' : args.entrega === 'entrega' ? 'entrega' : null;
+  if (entrega === 'retirada' && ctx.soEntrega) return SO_ENTREGA;
   const endereco = String(args.endereco ?? '').trim().slice(0, 300);
   // com regra de frete, precisa saber se entrega ou retira (produto digital, sem regra, segue sem)
   if (!entrega && (ctx.regraFrete ?? '').trim()) {

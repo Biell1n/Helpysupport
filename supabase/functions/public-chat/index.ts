@@ -475,6 +475,15 @@ Deno.serve(async (req) => {
       }
     }
 
+    // a mesma mensagem chegando duas vezes em poucos segundos (clique duplo, reenvio da rede) era gravada e
+    // respondida duas vezes, às vezes com respostas diferentes: só a primeira segue
+    if (!teste) {
+      let marca = 0;
+      for (let i = 0; i < texto.length; i++) marca = (marca * 31 + texto.charCodeAt(i)) | 0;
+      const { error: repetida } = await admin.from('canal_eventos').insert({ id: `msg:${c.id}:${marca}:${Math.floor(Date.now() / 15_000)}`.slice(0, 200) });
+      if (repetida) return json({ ...estado(c), message: null, eventos: [], modo: c.status === 'bot' ? 'bot' : 'humano', repetida: true });
+    }
+
     await admin.from('conversation_messages').insert({ conversation_id: c.id, role: 'user', content: texto });
 
     if (recado) {
