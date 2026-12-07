@@ -392,6 +392,24 @@ Deno.serve(async (req) => {
         }
       }
 
+      // a mesma primeira mensagem chegando duas vezes ao mesmo tempo (clique duplo, internet que reenvia)
+      // abria duas conversas, com duas respostas e dois atendimentos na conta: só a primeira abre
+      if (!teste) {
+        const quem = clienteId ?? visitorId;
+        const { error: repetida } = await admin.from('canal_eventos').insert({ id: `nova:${assistant.id}:${quem}:${Math.floor(Date.now() / 20_000)}`.slice(0, 200) });
+        if (repetida) {
+          for (let i = 0; i < 8; i++) {
+            const desde = new Date(Date.now() - 60_000).toISOString();
+            let q = admin.from('conversations').select('id').eq('assistant_id', assistant.id).gte('created_at', desde).order('created_at', { ascending: false }).limit(1);
+            q = clienteId ? q.eq('cliente_id', clienteId) : q.eq('visitor_id', visitorId);
+            const { data: ja } = await q.maybeSingle();
+            const existente = ja ? await conversaDo(assistant.id, visitorId, clienteId, ja.id) : null;
+            if (existente) return json({ ...estado(existente), message: null, eventos: [], modo: 'bot', repetida: true });
+            await new Promise((r) => setTimeout(r, 500));
+          }
+        }
+      }
+
       const { data: nova, error } = await admin
         .from('conversations')
         .insert({
