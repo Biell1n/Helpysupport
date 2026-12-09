@@ -472,7 +472,7 @@ async function rodadaDeAprendizado(): Promise<Response> {
 
 export function ehDoCanal(req: Request): boolean {
   const q = new URL(req.url).searchParams;
-  return q.has('canal') || q.has('discord') || q.has('pendentes') || q.has('aprender') || q.has('renovar');
+  return q.has('canal') || q.has('discord') || q.has('pendentes') || q.has('vendas') || q.has('aprender') || q.has('renovar');
 }
 
 /** Renova o token do Instagram depois deste tempo (ele vence em 60 dias). */
