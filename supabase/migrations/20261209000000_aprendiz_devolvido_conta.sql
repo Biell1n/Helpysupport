@@ -35,6 +35,6 @@ begin
 end;
 $function$;
 
-drop trigger if exists helpy_contar_conversa on public.conversations;
-create trigger helpy_contar_conversa after insert or update of teste, aprendiz on public.conversations
+
+create or replace trigger helpy_contar_conversa after insert or update of teste, aprendiz on public.conversations
   for each row execute function public.helpy_contar_conversa();
