@@ -33,7 +33,9 @@ const MAX_CHARS = 2000;
 const BITS_DESAFIO = 17;
 const TESTES_POR_DIA = 40;
 // mensagens de teste do painel por dia (não contam na cota, mas gastam IA)
-const MSGS_TESTE_POR_DIA = 300;
+const MSGS_TESTE_POR_DIA = 200;
+// e no mês: o teste não vira um atendimento de graça fora da cota
+const MSGS_TESTE_POR_MES = 1500;
 const RAJADA_ANONIMA = 30;
 // mensagens em 10 minutos somando todas as conversas abertas da mesma rede
 const MSGS_POR_REDE = 60;
@@ -443,6 +445,13 @@ Deno.serve(async (req) => {
           .gte('created_at', new Date(Date.now() - 864e5).toISOString());
         if ((testadas ?? 0) >= MSGS_TESTE_POR_DIA) {
           throw new UserError(`Você já mandou ${MSGS_TESTE_POR_DIA} mensagens de teste nas últimas 24 horas. O teste volta amanhã; o atendimento dos clientes segue normal.`, 429);
+        }
+        const { count: noMes } = await admin.from('conversation_messages')
+          .select('id, conversations!inner(owner_id, teste)', { count: 'exact', head: true })
+          .eq('role', 'user').eq('conversations.owner_id', assistant.owner_id).eq('conversations.teste', true)
+          .gte('created_at', new Date(Date.now() - 30 * 864e5).toISOString());
+        if ((noMes ?? 0) >= MSGS_TESTE_POR_MES) {
+          throw new UserError(`Você já mandou ${MSGS_TESTE_POR_MES} mensagens de teste nos últimos 30 dias. Para continuar testando, converse com o assistente pelo link público (conta como atendimento); o atendimento dos clientes segue normal.`, 429);
         }
       }
       // várias conversas abertas da mesma rede não somam mais que um teto de mensagens

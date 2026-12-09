@@ -36,6 +36,7 @@ import { helpyNoTicket, type Interacao, interacaoDoTicket, type MensagemGateway,
 import { ativarEGravar, guardarSegredo, registrarComandosHelpy, renovarTokenInstagram } from './canais.ts';
 import { alertar } from './atendimento.ts';
 import { aprenderPendentes } from './aprendizado.ts';
+import { conferirVendasPendentes } from './pedidos.ts';
 
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void } | undefined;
 
@@ -550,9 +551,14 @@ async function rechecarPendentes(): Promise<Response> {
 export async function receberDoCanal(req: Request): Promise<Response> {
   try {
     const q = new URL(req.url).searchParams;
-    if (q.has('pendentes') || q.has('aprender') || q.has('renovar') || q.get('discord') === 'sondar') {
+    if (q.has('pendentes') || q.has('vendas') || q.has('aprender') || q.has('renovar') || q.get('discord') === 'sondar') {
       if (!(await doAgendador(req))) return ok('', 401);
       if (q.has('pendentes')) return await rechecarPendentes();
+      // vendas pelo chat conferidas no Asaas das lojas (para quando o aviso não chega)
+      if (q.has('vendas')) {
+        depois(conferirVendasPendentes(admin).then((n) => { if (n) console.log('[vendas] pagas sem aviso:', n); }));
+        return ok('ok');
+      }
       if (q.has('renovar')) return await renovarTokensInstagram();
       // estas duas demoram: respondem na hora e seguem trabalhando
       if (q.has('aprender')) depois(rodadaDeAprendizado());

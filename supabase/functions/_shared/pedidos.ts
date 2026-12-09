@@ -19,11 +19,36 @@ import { linhasDasTabelas } from './fontes.ts';
 import { type Canal, enviarPeloCanal, noPrivadoDoDiscord } from './canais.ts';
 import { horarioPago, RESERVA_MIN } from './agenda.ts';
 import { type PlanId, TAXA_VENDAS } from './plans.ts';
+import { desteAmbiente } from './cobranca.ts';
+
+/** Taxa de vendas que se acumula sem o Helpy ter como cobrar (conta sem assinatura): acima disto o chat para de gerar link. */
+const TETO_TAXA_SEM_ASSINATURA = 20;
+const SEM_ASSINATURA = 'O pagamento pelo chat está pausado nesta empresa até ela assinar um plano. NÃO gere link nem prometa um: diga que a equipe vai combinar o pagamento e ofereça chamar a equipe.';
+
+/** Conta sem assinatura (teste grátis) que já vendeu bastante pelo chat: a taxa precisa de um jeito de ser cobrada. */
+async function vendaTravadaSemAssinatura(db: SupabaseClient, ownerId: string): Promise<boolean> {
+  const [{ data: p }, { data: ass }, { data: abertos }] = await Promise.all([
+    db.from('profiles').select('cobranca_isenta').eq('id', ownerId).maybeSingle(),
+    db.from('assinaturas').select('asaas_cliente, ambiente, status').eq('owner_id', ownerId).maybeSingle(),
+    db.from('uso_extra').select('taxa_vendas').eq('owner_id', ownerId).eq('status', 'aberto'),
+  ]);
+  if (p?.cobranca_isenta || desteAmbiente(ass)?.asaas_cliente) return false;
+  const soma = (abertos ?? []).reduce((t, r) => t + Number(r.taxa_vendas ?? 0), 0);
+  if (soma < TETO_TAXA_SEM_ASSINATURA) return false;
+  await db.from('alertas').insert({
+    owner_id: ownerId, origem: 'sistema', chave: `vendas:sem-assinatura:${new Date().toISOString().slice(0, 7)}`,
+    assunto: 'Venda pelo chat pausada até assinar um plano',
+    detalhe: 'O assistente já vendeu bastante pelo chat no teste grátis. Para ele continuar mandando link de pagamento, assine um plano na página Plano. Enquanto isso, ele passa as compras para a equipe.',
+  }).then(() => {}, () => {});
+  return true;
+}
 
 /** Dias que o link de pagamento de um pedido vale. */
 export const LINK_DIAS = 3;
 /** Pedido anotado que a equipe não finalizou nem cancelou deixa de segurar o item depois disto. */
 export const RESERVA_ANOTADO_DIAS = 7;
+/** Pedidos anotados em aberto, num dia, vindos da mesma rede sem login (outras conversas). */
+const MAX_ANOTADOS_POR_REDE = 3;
 
 const reais = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
@@ -334,6 +359,7 @@ export async function cobrarHorario(
     return { erro: msg };
   };
   if (!conta) return desfazer('O pagamento pelo chat não está ligado. O horário NÃO foi marcado: ofereça a equipe.');
+  if (!ctx.teste && await vendaTravadaSemAssinatura(db, ctx.ownerId)) return desfazer(`O horário NÃO foi marcado. ${SEM_ASSINATURA}`);
   const rotulo = `${ag.sinal ? 'Sinal · ' : ''}${ag.servico || 'Horário'} · ${ag.quando}`.slice(0, 200);
   const { data: ped, error } = await db.from('pedidos').insert({
     owner_id: ctx.ownerId, assistant_id: ctx.assistantId, conversation_id: ctx.conversationId,
@@ -388,6 +414,18 @@ export async function anotarPedido(
 ) {
   const pedidos = Array.isArray(args.itens) ? args.itens.slice(0, 30) : [];
   if (!pedidos.length) return { erro: 'Diga quais produtos e quantas unidades.' };
+  // pedido anotado separa o estoque: a mesma rede não segura a loja com pedidos em série
+  if (!ctx.teste && ctx.conversationId) {
+    const { data: conv } = await db.from('conversations').select('ip_hash, cliente_id').eq('id', ctx.conversationId).maybeSingle();
+    if (conv?.ip_hash && !conv.cliente_id) {
+      const { count } = await db.from('pedidos').select('id, conversations!inner(ip_hash)', { count: 'exact', head: true })
+        .eq('owner_id', ctx.ownerId).eq('status', 'anotado').neq('conversation_id', ctx.conversationId)
+        .eq('conversations.ip_hash', conv.ip_hash).gte('criado_em', new Date(Date.now() - 864e5).toISOString());
+      if ((count ?? 0) >= MAX_ANOTADOS_POR_REDE) {
+        return { erro: 'O pedido NÃO foi anotado: já há vários pedidos em aberto feitos desta mesma rede hoje. Peça para a pessoa entrar com a conta (o botão aparece no chat) ou ofereça chamar a equipe.' };
+      }
+    }
+  }
   const { itens: achados, problemas } = await montarItens(db, pedidos, tabelas, catalogo, { ownerId: ctx.ownerId, conversationId: ctx.conversationId });
   if (problemas.length) return { erro: 'O pedido NÃO foi anotado.', problemas };
   // a chave do estoque fica no item: quando a equipe finaliza, a quantidade sai da tabela
@@ -563,6 +601,7 @@ export async function fecharPedido(
   if (!pedidos.length) return { erro: 'Diga quais produtos e quantas unidades.' };
   const conta = await contaDaLoja(db, ctx.ownerId);
   if (!conta) return { erro: 'O pagamento pelo chat não está ligado nesta empresa. Ofereça a equipe para fechar a compra.' };
+  if (!ctx.teste && await vendaTravadaSemAssinatura(db, ctx.ownerId)) return { erro: `O pedido NÃO foi criado. ${SEM_ASSINATURA}` };
 
   const { itens: achados, problemas } = await montarItens(db, pedidos, tabelas, catalogo, { ownerId: ctx.ownerId, conversationId: ctx.conversationId });
   if (problemas.length) return { erro: 'O pedido NÃO foi criado.', problemas };
@@ -864,4 +903,38 @@ export async function pagamentoDaLoja(db: SupabaseClient, ownerId: string, event
   await avisarCliente(db, ped.conversation_id, 'pago',
     `Pagamento do pedido nº ${ped.numero} confirmado (${reais(Number(ped.total))}). Obrigado pela compra! A equipe já foi avisada para seguir com o pedido.`, resumo);
   await alerta(`Pedido nº ${ped.numero} pago — ${reais(Number(ped.total))}`, lista);
+}
+
+/**
+ * Conferência das vendas pelo chat direto no Asaas de cada loja, sem depender do aviso
+ * (a loja pode desligar o aviso no Asaas, ou ele se perder): o que foi pago vira pedido
+ * pago, com a taxa do Helpy, como se o aviso tivesse chegado. O pagamentoDaLoja confere
+ * de novo no Asaas e não repete efeito.
+ */
+export async function conferirVendasPendentes(db: SupabaseClient): Promise<number> {
+  const agora = Date.now();
+  const { data: abertos } = await db.from('pedidos').select('owner_id, link_id')
+    .eq('status', 'aguardando').not('link_id', 'is', null)
+    .lt('criado_em', new Date(agora - 20 * 60e3).toISOString())
+    .gt('criado_em', new Date(agora - (LINK_DIAS + 2) * 864e5).toISOString())
+    .order('criado_em', { ascending: false }).limit(200);
+  let pagos = 0;
+  const contas = new Map<string, ClienteAsaas | null>();
+  for (const p of abertos ?? []) {
+    try {
+      if (!contas.has(p.owner_id)) contas.set(p.owner_id, await contaDaLoja(db, p.owner_id, true));
+      const conta = contas.get(p.owner_id);
+      if (!conta) continue;
+      const linkId = String(p.link_id);
+      const r = await conta.pedir<{ data?: Record<string, unknown>[] }>(`/payments?paymentLink=${encodeURIComponent(linkId)}&limit=20`);
+      for (const pg of r.data ?? []) {
+        if (String(pg.paymentLink ?? '') !== linkId || pg.deleted || !pago(String(pg.status), undefined)) continue;
+        await pagamentoDaLoja(db, p.owner_id, { event: 'PAYMENT_RECEIVED', payment: pg });
+        pagos++;
+      }
+    } catch (e) {
+      console.warn('[vendas] conferir', p.owner_id, (e as Error).message);
+    }
+  }
+  return pagos;
 }
