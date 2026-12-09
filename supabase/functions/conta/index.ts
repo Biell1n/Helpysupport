@@ -190,10 +190,14 @@ Deno.serve(async (req) => {
       const tipo = await tipoDe(user.id);
       if (tipo === 'empresa') return json({ ok: true });
       if (tipo === 'funcionario') throw new UserError('Você está na equipe de uma empresa. Saia da equipe antes de criar a sua.');
+      // o teste grátis é um só por conta: quem já usou a IA como empresa volta com o teste que tinha
+      const { count: jaUsou } = await admin.from('usage_events').select('id', { count: 'exact', head: true }).eq('owner_id', user.id);
+      const { data: antes } = await admin.from('profiles').select('trial_ends_at').eq('id', user.id).maybeSingle();
+      const novoTeste = new Date(Date.now() + 7 * 864e5).toISOString();
       await admin.from('profiles').update({
         tipo: 'empresa',
         plan: 'trial',
-        trial_ends_at: new Date(Date.now() + 7 * 864e5).toISOString(),
+        trial_ends_at: (jaUsou ?? 0) > 0 && antes?.trial_ends_at ? antes.trial_ends_at : novoTeste,
         company_name: String(body.empresa ?? '').trim().slice(0, 120) || null,
       }).eq('id', user.id);
       return json({ ok: true });

@@ -184,6 +184,11 @@ async function pendenciasDasTabelas(s: Session): Promise<{ nota: string; produto
     for (const t of data ?? []) ids.add(t.tabela_id);
   }
   if (!ids.size) return [];
+  // só as desta conta: a lista mora na sessão, que o navegador consegue editar
+  const { data: minhas } = await admin.from('tabelas').select('id').eq('owner_id', s.owner_id).in('id', [...ids]);
+  ids.clear();
+  for (const t of minhas ?? []) ids.add(t.id);
+  if (!ids.size) return [];
   const { data: cols } = await admin.from('tabela_colunas').select('tabela_id, chave, ordem').in('tabela_id', [...ids]);
   const { data: linhas } = await admin.from('tabela_linhas').select('tabela_id, dados').in('tabela_id', [...ids]).limit(1000);
   const nomeDe = (tid: string, dados: Record<string, string>) => {

@@ -66,8 +66,10 @@ async function planoEmDia<T extends { id: string; plan: string | null }>(p: T): 
   // teste grátis segue a data; conta interna do Helpy não depende de assinatura
   if (!p.plan || p.plan === 'trial' || p.plan === 'interno') return p;
   const { data: ass } = await admin.from('assinaturas').select('status, proximo_vencimento').eq('owner_id', p.id).maybeSingle();
-  // só a assinatura em dia segura o plano; atrasada ou com troca pendente ganha uns dias de folga
-  if (!ass?.proximo_vencimento || ass.status === 'ativa') return p;
+  // o plano vale até o vencimento pago (mais uns dias de folga para a cobrança cair), mesmo
+  // com a assinatura "ativa": um aviso de pagamento antigo ou um aviso de atraso que se perdeu
+  // não pode deixar o plano valendo para sempre
+  if (!ass?.proximo_vencimento) return p;
   const limite = new Date(`${ass.proximo_vencimento}T23:59:59-03:00`);
   if (ass.status !== 'cancelada') limite.setDate(limite.getDate() + TOLERANCIA_ATRASO_DIAS);
   if (Date.now() <= limite.getTime()) return p;

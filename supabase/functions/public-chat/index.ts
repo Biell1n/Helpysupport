@@ -57,6 +57,7 @@ const RECADO =
 type ItemCarrinho = { produto: string; quantidade: number; preco: number; subtotal: number };
 type Conversa = {
   carrinho?: ItemCarrinho[];
+  aprendiz?: boolean | null;
   id: string;
   assistant_id: string;
   visitor_id: string;
@@ -116,7 +117,7 @@ async function conversaDo(assistantId: string, visitorId: string, clienteId: str
   if (!id || !visitorId || !/^[0-9a-f-]{36}$/i.test(String(id))) return null;
   const { data } = await admin
     .from('conversations')
-    .select('id, assistant_id, visitor_id, cliente_id, status, numero, assumido_nome, assumido_em, escalado_em, nota, teste, last_message_at, motivo, titulo, ip_hash, carrinho')
+    .select('id, assistant_id, visitor_id, cliente_id, status, numero, assumido_nome, assumido_em, escalado_em, nota, teste, last_message_at, motivo, titulo, ip_hash, carrinho, aprendiz')
     .eq('id', String(id))
     .maybeSingle();
   if (!data || data.assistant_id !== assistantId) return null;
@@ -510,6 +511,17 @@ Deno.serve(async (req) => {
     const chamadoAberto = c.status === 'waiting' && !SEM_IA.includes(String(c.motivo ?? '')) && (c as { titulo?: string }).titulo !== 'Uso à toa';
     if (c.status === 'human' || (c.status === 'waiting' && !chamadoAberto)) {
       return json({ ...estado(c), message: null, modo: 'humano' });
+    }
+
+    // conversa do modo aprendiz que a equipe devolveu ao assistente: a partir daqui é atendimento
+    // da IA e entra na cota como qualquer outro (o banco soma ao desmarcar)
+    if (!teste && !aprendiz && c.aprendiz) {
+      await admin.from('conversations').update({ aprendiz: false }).eq('id', c.id);
+      c.aprendiz = false;
+      if (!(await recadoPodeSeguir(admin, c.id, profile, plan))) {
+        await admin.from('conversation_messages').insert({ conversation_id: c.id, role: 'system', content: RECADO });
+        return json({ ...estado(c), status: 'waiting', message: RECADO, modo: 'recado' });
+      }
     }
 
     // recado que a equipe devolveu ao assistente: só responde se a conta cobrir este atendimento

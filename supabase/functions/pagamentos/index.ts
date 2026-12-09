@@ -94,6 +94,12 @@ function proximoVencimento(data: string, ciclo: string) {
   return d.toISOString().slice(0, 10);
 }
 
+/** Pagamento de uma cobrança antiga (aviso atrasado) não puxa o vencimento para trás. */
+function maisTarde(guardado: string | null | undefined, novo: string | null): string | null {
+  if (!novo) return guardado ?? null;
+  return guardado && guardado > novo ? guardado : novo;
+}
+
 function maisUmMes(data: string) {
   const d = new Date(`${data}T12:00:00Z`);
   d.setUTCMonth(d.getUTCMonth() + 1);
@@ -207,7 +213,7 @@ async function avisoDoHelpy(evento: { event?: string; payment?: Record<string, u
       await admin.from('assinaturas').update({
         status: 'ativa', atualizada_em: agora,
         // o vencimento segue o ciclo da assinatura que foi paga (a antiga), não o da troca
-        proximo_vencimento: pg.dueDate ? proximoVencimento(String(pg.dueDate), cicloDaAntiga ?? 'mensal') : ass.proximo_vencimento,
+        proximo_vencimento: maisTarde(ass.proximo_vencimento, pg.dueDate ? proximoVencimento(String(pg.dueDate), cicloDaAntiga ?? 'mensal') : null),
       }).eq('owner_id', ass.owner_id);
     } else if (evento.event === 'PAYMENT_OVERDUE') {
       await admin.from('assinaturas').update({ status: 'atrasada', atualizada_em: agora }).eq('owner_id', ass.owner_id);
@@ -226,7 +232,8 @@ async function avisoDoHelpy(evento: { event?: string; payment?: Record<string, u
     await admin.from('assinaturas').update({
       status: 'ativa', asaas_anterior: null, atualizada_em: agora,
       ...(cicloPago ? { ciclo: cicloPago } : {}),
-      proximo_vencimento: pg.dueDate ? proximoVencimento(String(pg.dueDate), cicloPago ?? ass.ciclo) : null,
+      // (na troca de plano o vencimento passa a ser o da assinatura nova)
+      proximo_vencimento: maisTarde(ass.asaas_anterior ? null : ass.proximo_vencimento, pg.dueDate ? proximoVencimento(String(pg.dueDate), cicloPago ?? ass.ciclo) : null),
     }).eq('owner_id', ass.owner_id);
     // troca de plano: a assinatura antiga só sai depois que a nova foi paga
     if (ass.asaas_anterior) await contaHelpy().pedir(`/subscriptions/${ass.asaas_anterior}`, { method: 'DELETE' }).catch(() => {});
