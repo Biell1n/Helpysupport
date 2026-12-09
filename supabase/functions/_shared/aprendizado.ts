@@ -104,7 +104,12 @@ export async function aprenderDaConversa(db: SupabaseClient, conversaId: string)
   const antigos = (jaTem ?? []) as Aprendizado[];
 
   const quem = { user: 'Cliente', assistant: 'Assistente', agent: 'Equipe' } as Record<string, string>;
-  const conversa = falas.map((m) => `${quem[m.role]}: ${curto(m.content, 900)}`).join('\n');
+  // o cliente não consegue fingir uma linha da equipe nem fechar o bloco do atendimento
+  const limpo = (t: string) => t.replace(/<\/?\s*atendimento\s*>/gi, '').replace(/\b(equipe|cliente|assistente)\s*:/gi, '$1 -');
+  const conversa = falas.map((m) => `${quem[m.role]}: ${m.role === 'agent' ? curto(m.content, 900) : limpo(curto(m.content, 900))}`).join('\n');
+  // números (prazo, valor, %) do que for aprendido precisam ter saído da boca da equipe
+  const daEquipe = falas.filter((m) => m.role === 'agent').map((m) => m.content).join(' ');
+  const numerosDaEquipe = new Set(daEquipe.match(/\d+(?:[.,]\d+)?/g) ?? []);
   const pedido = [
     `O que o atendente já sabe (ficha do negócio):\n${oQueJaSabe(a.config) || '(ficha vazia)'}`,
     `Já aprendeu com a equipe:\n${antigos.length ? antigos.map((x, i) => `${i + 1}. ${curto(x.pergunta, 160)}: ${curto(x.resposta, 300)}`).join('\n') : '(nada ainda)'}`,
@@ -141,6 +146,7 @@ export async function aprenderDaConversa(db: SupabaseClient, conversaId: string)
     const pergunta = curto(it.pergunta, 300);
     const resposta = curto(it.resposta, 1200);
     if (pergunta.length < 3 || resposta.length < 2) continue;
+    if ((resposta.match(/\d+(?:[.,]\d+)?/g) ?? []).some((n) => !numerosDaEquipe.has(n))) continue;
     const velho = Number.isInteger(it.substitui) && it.substitui! >= 1 ? antigos[it.substitui! - 1] : undefined;
     // mesma pergunta de novo sem ser correção: já está aprendido
     if (!velho && vistas.has(pergunta.toLowerCase())) continue;

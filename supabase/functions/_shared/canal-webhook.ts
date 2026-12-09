@@ -107,10 +107,8 @@ const TRAVAS_WA: Record<number, string> = {
   368: 'A Meta bloqueou temporariamente este número por violar as políticas.',
 };
 
-async function anotarEntrega(numero: string, statuses: StatusWa[]) {
+async function anotarEntrega(canal: Canal, statuses: StatusWa[]) {
   if (!statuses.length) return;
-  const canal = await canalPor('whatsapp', numero);
-  if (!canal) return;
   const falha = statuses.flatMap((x) => (x.status === 'failed' ? x.errors ?? [] : [])).find((e) => e.code != null && TRAVAS_WA[e.code]);
   if (falha) {
     await admin.from('canais').update({ erro: TRAVAS_WA[falha.code!] }).eq('id', canal.id);
@@ -139,8 +137,12 @@ function anexo(tipo: string | undefined, app: string): string | null {
   }
 }
 
-async function lerMeta(corpo: Record<string, unknown>): Promise<Recebida[]> {
+type Entrega = { canal: Canal; statuses: StatusWa[] };
+
+// só lê: nada é gravado antes de a assinatura do aviso ser conferida
+async function lerMeta(corpo: Record<string, unknown>): Promise<{ recebidas: Recebida[]; entregas: Entrega[] }> {
   const out: Recebida[] = [];
+  const entregas: Entrega[] = [];
   const entradas = (corpo.entry as Record<string, unknown>[] | undefined) ?? [];
 
   if (corpo.object === 'whatsapp_business_account') {
@@ -151,7 +153,9 @@ async function lerMeta(corpo: Record<string, unknown>): Promise<Recebida[]> {
         const msgs = (v.messages as WaMsg[] | undefined) ?? [];
         // a Meta conta depois se a resposta foi entregue: falha que trava o canal inteiro aparece no painel
         if (numero && !msgs.length) {
-          await anotarEntrega(numero, (v.statuses as StatusWa[] | undefined) ?? []);
+          const statuses = (v.statuses as StatusWa[] | undefined) ?? [];
+          const canal = statuses.length ? await canalPor('whatsapp', numero) : null;
+          if (canal) entregas.push({ canal, statuses });
           continue;
         }
         if (!numero) continue;
@@ -197,7 +201,7 @@ async function lerMeta(corpo: Record<string, unknown>): Promise<Recebida[]> {
       }
     }
   }
-  return out;
+  return { recebidas: out, entregas };
 }
 
 /**
@@ -258,8 +262,8 @@ async function meta(req: Request): Promise<Response> {
   } catch {
     return ok('', 400);
   }
-  const recebidas = await lerMeta(corpo);
-  if (!recebidas.length) return ok();
+  const { recebidas, entregas } = await lerMeta(corpo);
+  if (!recebidas.length && !entregas.length) return ok();
 
   // Cada canal só aceita a assinatura do seu próprio app: o segredo do app da empresa, se ela usa
   // um app próprio, ou o do app do Helpy, se não usa. Assim uma empresa não consegue assinar com o
@@ -268,14 +272,14 @@ async function meta(req: Request): Promise<Response> {
   const cabecalho = req.headers.get('X-Hub-Signature-256');
   const globalOk = globais.length > 0 && (await assinaturaMetaOk(bruto, cabecalho, globais));
   const valeCanal = new Map<string, boolean>();
-  for (const c of new Set(recebidas.map((r) => r.canal.id))) {
+  for (const c of new Set([...recebidas, ...entregas].map((r) => r.canal.id))) {
     const s = await segredoDo(admin, c).catch(() => null);
     const chaves = [s?.app_secret, s?.app_secret_antigo].filter((x): x is string => !!x);
     valeCanal.set(c, chaves.length ? await assinaturaMetaOk(bruto, cabecalho, chaves) : globalOk);
   }
   // o dono precisa saber quando a chave não confere (senão o canal parece certo e ninguém recebe resposta);
   // e o aviso some sozinho quando volta a conferir
-  for (const canal of new Map(recebidas.map((r) => [r.canal.id, r.canal])).values()) {
+  for (const canal of new Map([...recebidas, ...entregas].map((r) => [r.canal.id, r.canal])).values()) {
     const vale = valeCanal.get(canal.id);
     if (!vale && canal.erro !== ASSINATURA_NAO_CONFERE && cabecalho) {
       await admin.from('canais').update({ erro: ASSINATURA_NAO_CONFERE }).eq('id', canal.id);
@@ -283,8 +287,12 @@ async function meta(req: Request): Promise<Response> {
       await admin.from('canais').update({ erro: null }).eq('id', canal.id);
     }
   }
+  for (const e of entregas) {
+    if (valeCanal.get(e.canal.id)) await anotarEntrega(e.canal, e.statuses);
+  }
   const validas = recebidas.filter((r) => valeCanal.get(r.canal.id));
   if (!validas.length) {
+    if (entregas.some((e) => valeCanal.get(e.canal.id))) return ok();
     if (!globais.length) console.error('canal-webhook: falta META_APP_SECRET (ou o segredo do app no canal)');
     return ok('', 401);
   }

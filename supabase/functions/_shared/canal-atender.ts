@@ -36,7 +36,7 @@ export function paraOCanal(tipo: string, texto: string | null): string | null {
 const ESPERA_MS = 3500;
 /** Acima disso por minuto, o contato está disparando: não chama a IA. */
 const MAX_POR_MINUTO = 12;
-type Conversa = { id: string; status: string; escalado_em: string | null; last_message_at: string; motivo?: string | null };
+type Conversa = { id: string; status: string; escalado_em: string | null; last_message_at: string; motivo?: string | null; aprendiz?: boolean | null };
 
 /**
  * Recebe a mensagem de um contato num canal e devolve o que responder
@@ -82,7 +82,7 @@ export async function atenderNoCanal(
 
   // conversa aberta com este contato (ou uma nova)
   const { data: ultima } = await db.from('conversations')
-    .select('id, status, escalado_em, last_message_at, motivo, titulo')
+    .select('id, status, escalado_em, last_message_at, motivo, titulo, aprendiz')
     .eq('owner_id', canal.owner_id).eq('canal_id', canal.id).eq('contato_externo', contato.id)
     .order('last_message_at', { ascending: false }).limit(1).maybeSingle();
   let c = ultima as Conversa | null;
@@ -181,6 +181,15 @@ export async function atenderNoCanal(
     const { count: noMinuto } = await db.from('conversation_messages').select('id', { count: 'exact', head: true })
       .eq('conversation_id', c.id).eq('role', 'user').gte('created_at', new Date(Date.now() - 60e3).toISOString());
     if ((noMinuto ?? 0) > MAX_POR_MINUTO) return null;
+  }
+  // conversa do modo aprendiz que a equipe devolveu ao assistente: entra na cota como qualquer outra
+  if (!aprendiz && c.aprendiz) {
+    await db.from('conversations').update({ aprendiz: false }).eq('id', c.id);
+    c.aprendiz = false;
+    if (!(await recadoPodeSeguir(db, c.id, profile, plan))) {
+      await db.from('conversation_messages').insert({ conversation_id: c.id, role: 'system', content: RECADO });
+      return RECADO;
+    }
   }
   // recado que a equipe devolveu ao assistente: só responde se a conta cobrir este atendimento
   if (c.motivo === MOTIVO_RECADO && !(await recadoPodeSeguir(db, c.id, profile, plan))) {

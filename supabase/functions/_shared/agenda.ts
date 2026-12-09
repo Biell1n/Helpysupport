@@ -72,6 +72,8 @@ export async function carregarAgenda(db: SupabaseClient, ownerId: string): Promi
 export const RESERVA_MIN = 30;
 /** Horários guardados sem pagar ao mesmo tempo na empresa: acima disso, quem não paga trava a agenda. */
 const MAX_GUARDADOS = 8;
+/** horários marcados de uma vez numa conversa (contando os pedidos com adicional=true) */
+const MAX_POR_CONVERSA = 4;
 
 /** Filtro dos horários de pé: confirmados, pendentes e os guardados que ainda não venceram. */
 const DE_PE = () => `status.in.(confirmado,pendente),and(status.eq.aguardando_pagamento,reserva_ate.gt.${new Date().toISOString()})`;
@@ -196,9 +198,13 @@ export async function marcar(
   },
 ) {
   // a conversa já tem horário marcado: mudar é com alterar_agendamento, não marcando de novo
-  if (input.conversation_id && !input.adicional) {
+  if (input.conversation_id) {
     const ja = await agendamentosDaConversa(db, input.conversation_id);
-    if (ja.length) {
+    // ninguém enche a agenda de uma conversa só
+    if (input.adicional && ja.length >= MAX_POR_CONVERSA) {
+      return { erro: `Esta conversa já tem ${ja.length} horários marcados, o máximo por atendimento. Para mais, ofereça chamar a equipe.`, ja_marcados: ja.map((a) => descreverAgendamento(a, cfg.fuso)) };
+    }
+    if (ja.length && !input.adicional) {
       return {
         erro: 'Esta conversa já tem horário marcado. Para mudar hora, anotar tamanho/cor/pedido ou cancelar, use alterar_agendamento com o id. Só chame agendar de novo com adicional=true se a pessoa pediu um SEGUNDO horário além deste.',
         ja_marcados: ja.map((a) => descreverAgendamento(a, cfg.fuso)),
