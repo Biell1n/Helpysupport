@@ -148,7 +148,9 @@ async function avisoDoHelpy(evento: { event?: string; payment?: Record<string, u
     if (antes) await guardarFatura(dono, pg, antes.descricao ?? undefined);
     // vagas pedidas e não pagas (ou devolvidas): voltam ao que eram antes
     if (antes && /^\d+$/.test(vagasAntes ?? '') && (evento.event === 'PAYMENT_OVERDUE' || (DEVOLVIDO.includes(String(evento.event)) && evento.event !== 'PAYMENT_PARTIALLY_REFUNDED'))) {
-      await admin.from('profiles').update({ funcionarios_extra: Number(vagasAntes) }).eq('id', dono);
+      // volta ao que era, sem nunca passar do que a conta tem agora (ela pode ter diminuído depois)
+      const { data: agoraP } = await admin.from('profiles').select('funcionarios_extra').eq('id', dono).maybeSingle();
+      await admin.from('profiles').update({ funcionarios_extra: Math.min(Number(vagasAntes), Number(agoraP?.funcionarios_extra ?? 0)) }).eq('id', dono);
       // quem entrou pelas vagas que não foram pagas sai da equipe
       await aparaEquipe(dono);
       await admin.from('alertas').insert({
@@ -515,6 +517,13 @@ Deno.serve(async (req) => {
       if (!p.cobranca_isenta) {
         if (!ass?.asaas_assinatura || ass.status !== 'ativa') throw new UserError('As vagas extras entram na mensalidade: elas ficam disponíveis com a assinatura em dia.');
         if (ass.asaas_anterior) throw new UserError('Há uma troca de plano esperando pagamento. Mude as vagas depois que ela for paga.');
+        // no mensal as vagas novas valem na hora e entram na próxima mensalidade: só dá para
+        // diminuir depois que essa mensalidade (já com elas) for paga
+        if (ciclo === 'mensal' && quero < Number(p.funcionarios_extra ?? 0) && ass.vagas_subiram_em) {
+          const { count: pagaDepois } = await admin.from('faturas').select('id', { count: 'exact', head: true })
+            .eq('owner_id', conta).like('descricao', 'Plano%').gt('pago_em', ass.vagas_subiram_em);
+          if (!pagaDepois) throw new UserError('As vagas que você acrescentou entram na próxima mensalidade. Depois que ela for paga, você pode diminuir.');
+        }
         await contaHelpy().pedir(`/subscriptions/${ass.asaas_assinatura}`, {
           method: 'PUT',
           body: { value: valor, updatePendingPayments: true, description: descricaoDaAssinatura(plano, ciclo, quero) },
@@ -540,6 +549,7 @@ Deno.serve(async (req) => {
         }
       }
       await admin.from('profiles').update({ funcionarios_extra: quero }).eq('id', conta);
+      if (quero > Number(p.funcionarios_extra ?? 0) && ass) await admin.from('assinaturas').update({ vagas_subiram_em: new Date().toISOString() }).eq('owner_id', conta);
       return json({ ok: true, vagas: quero, valor, ciclo, agora, isenta: !!p.cobranca_isenta });
     }
 
@@ -547,8 +557,17 @@ Deno.serve(async (req) => {
       const chave = String(body.chave ?? '').trim();
       const ambiente = (body.ambiente === 'producao' ? 'producao' : 'sandbox') as Ambiente;
       if (chave.length < 30) throw new UserError('Cole a chave de API completa do Asaas (começa com $aact_).');
-      const { data: ja } = await admin.from('recebimentos').select('modo').eq('owner_id', conta).maybeSingle();
+      const { data: ja } = await admin.from('recebimentos').select('modo, conta_nome').eq('owner_id', conta).maybeSingle();
       if (ja?.modo === 'carteira') throw new UserError('Esta empresa já recebe pela Carteira Helpy.');
+      // quem decide para onde vai o dinheiro das vendas precisa da verificação em duas etapas;
+      // para TROCAR a conta, ela precisa estar ligada há mais de um dia (quem roubou a senha e
+      // ligou as duas etapas agora não desvia as vendas na hora)
+      if (ambiente === 'producao') {
+        const fatores = (user.factors ?? []).filter((f) => f.status === 'verified');
+        if (!fatores.length) throw new UserError('Para ligar a conta que recebe as vendas, ative a verificação em duas etapas em Conta. É o que protege o seu dinheiro.', 403);
+        const antigo = fatores.some((f) => Date.now() - new Date(f.created_at).getTime() > 864e5);
+        if (ja && !antigo) throw new UserError('Para trocar a conta que recebe as vendas, a verificação em duas etapas precisa estar ativa há pelo menos 1 dia. Tente de novo amanhã.', 403);
+      }
       const c = asaas(chave, ambiente);
       const nome = await conferirConta(c);
       const { data: rec, error } = await admin.from('recebimentos')
@@ -563,11 +582,21 @@ Deno.serve(async (req) => {
       const { error: eSeg } = await admin.rpc('helpy_recebimento_guardar_segredo', { p_conta: conta, p_valor: chave });
       if (eSeg) throw eSeg;
       await garantirWebhook(c, `${FUNCAO()}?asaas=loja&conta=${conta}`, token, user.email ?? 'contato@helpysupport.com');
+      await admin.from('alertas').insert({
+        owner_id: conta, origem: 'sistema', chave: `loja:conta:${Date.now()}`,
+        assunto: 'A conta que recebe as vendas foi ligada',
+        detalhe: `As vendas pelo chat agora caem na conta Asaas "${nome}"${ja?.conta_nome && ja.conta_nome !== nome ? ` (antes: "${ja.conta_nome}")` : ''}. Se não foi você, troque a senha agora e fale com o suporte.`,
+      }).then(() => {}, () => {});
       return json({ ok: true, recebimento: { ambiente, conta_nome: nome, ativo: true } });
     }
 
     if (action === 'loja_desconectar') {
-      const { data: rec } = await admin.from('recebimentos').select('modo').eq('owner_id', conta).maybeSingle();
+      const { data: rec } = await admin.from('recebimentos').select('modo, ambiente').eq('owner_id', conta).maybeSingle();
+      // desligar e ligar outra é o mesmo que trocar: pede as duas etapas ativas há mais de um dia
+      if (rec && rec.modo !== 'carteira' && rec.ambiente === 'producao') {
+        const antigo = (user.factors ?? []).some((f) => f.status === 'verified' && Date.now() - new Date(f.created_at).getTime() > 864e5);
+        if (!antigo) throw new UserError('Para desligar a conta que recebe as vendas, ative a verificação em duas etapas em Conta (ela precisa estar ativa há pelo menos 1 dia).', 403);
+      }
       if (rec?.modo === 'carteira') {
         // a conta e o dinheiro são da empresa: só para de gerar links
         await admin.from('recebimentos').update({ ativo: false }).eq('owner_id', conta);
