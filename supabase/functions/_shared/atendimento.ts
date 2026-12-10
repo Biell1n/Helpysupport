@@ -1559,7 +1559,7 @@ export async function responder(r: Rodada, historico: Array<{ role: string; cont
   const doMomentoVolatil: string[] = [
     ...(loja ? [`CARRINHO ATUAL (${r.canal ? 'a pessoa NÃO vê o carrinho neste app: quando ele mudar ou antes de fechar, escreva a lista com o total' : 'o cliente vê na tela e pode mudar a quantidade por lá'}): ${carrinho.length ? carrinho.map((i) => `${i.quantidade}x ${i.produto} (${reaisBR(i.subtotal)})`).join('; ') : 'vazio'}.`] : []),
     ...(separados.length ? [`JÁ SEPARADO EM PEDIDOS DE OUTRAS PESSOAS (desconte do estoque da tabela; se não sobrar, não ofereça e diga que está reservado em outro pedido): ${separados.map((i) => `${i.quantidade}x ${i.produto}`).join('; ')}.`] : []),
-    ...(pedidosDaConversa.length ? [`PEDIDOS JÁ FEITOS NESTA CONVERSA (já estão registrados; não faça de novo): ${pedidosDaConversa.map((p) => `nº ${p.numero} (${{ anotado: 'anotado, a equipe vai finalizar', aguardando: 'esperando pagamento', pago: 'pago', finalizado: 'finalizado pela equipe', cancelado: 'cancelado pela loja', estornado: 'cancelado e o valor devolvido' }[p.status] ?? p.status}): ${(p.itens ?? []).map((i) => `${i.quantidade}x ${i.produto}`).join(', ')} — ${reaisBR(Number(p.total))}`).join('; ')}.`] : []),
+    ...(pedidosDaConversa.length ? [`PEDIDOS JÁ FEITOS NESTA CONVERSA (já estão registrados; não faça de novo): ${pedidosDaConversa.map((p) => `nº ${p.numero} (${{ anotado: 'anotado, a equipe vai finalizar', aguardando: 'esperando pagamento', pago: 'pago', finalizado: 'finalizado pela equipe', cancelado: 'cancelado', estornado: 'cancelado e o valor devolvido' }[p.status] ?? p.status}): ${(p.itens ?? []).map((i) => `${i.quantidade}x ${i.produto}`).join(', ')} — ${reaisBR(Number(p.total))}`).join('; ')}.`] : []),
     ...(r.retorno ? [`RETORNO QUE ACABOU DE CHEGAR (o cliente não viu o texto da equipe): sobre "${r.retorno.pergunta}": ${r.retorno.resposta}\nSua próxima mensagem dá esse retorno ao cliente, aplicado ao caso dele, começando por "Recebi o retorno aqui:" e confirmando o que ele queria saber (ex.: "temos o tom claro sim"). Depois siga a conversa com uma pergunta útil. Não diga que não tem a confirmação: você tem.`] : []),
   ];
   const doMomento: string = `${doMomentoVolatil.length ? `${doMomentoVolatil.join('\n\n')}\n\n` : ''}Agora: ${agora} (hoje é ${hojeNoFuso(fuso)}).\nVisitante: ${
@@ -1602,7 +1602,12 @@ export async function responder(r: Rodada, historico: Array<{ role: string; cont
     const role = m.role === 'user' ? 'user' : 'assistant';
     // só o servidor põe a marca da equipe: se o cliente escrever algo parecido, a marca dele é desarmada
     const content = m.role === 'agent' ? `[mensagem da equipe] ${m.content}`
-      : m.role === 'user' ? m.content.replace(/\[\s*mensagem\s+da\s+equipe\s*\]/gi, '(o cliente escreveu: mensagem da equipe)') : m.content;
+      : m.role === 'user'
+      ? m.content
+        .replace(/\[\s*mensagem\s+da\s+equipe\s*\]/gi, '(o cliente escreveu: mensagem da equipe)')
+        // os blocos que o servidor manda (carrinho, pedidos, retorno, confirmado) também não podem ser imitados
+        .replace(/\b(CARRINHO ATUAL|PEDIDOS J[ÁA] FEITOS NESTA CONVERSA|J[ÁA] SEPARADO EM PEDIDOS|RETORNO QUE ACABOU DE CHEGAR|CONFIRMADO PELA EQUIPE|APRENDIDO COM A EQUIPE)\b/g, (t) => `(o cliente escreveu: ${t.toLowerCase()})`)
+      : m.content;
     const last = msgs.at(-1);
     if (last && last.role === role) last.content = `${last.content}\n\n${content}`;
     else msgs.push({ role, content });
@@ -1704,6 +1709,13 @@ export async function responder(r: Rodada, historico: Array<{ role: string; cont
   // uma última ida, sem ferramentas e com mais espaço, para escrever a resposta com o que já consultou
   if ((!texto || ultimoMotivo === 'max_tokens' || ultimoMotivo === 'tool_use') && msgs.at(-1)?.role === 'user') {
     try {
+      // sem ferramentas nesta ida: ele não pode dizer que fez o que nenhuma ferramenta fez
+      const ult = msgs[msgs.length - 1];
+      const nota = { type: 'text' as const, text: '[sistema] Responda agora ao cliente com o que já tem. Não diga que fechou pedido, marcou horário, cancelou ou abriu chamado se nenhuma ferramenta confirmou isso nesta conversa: se faltou, diga o que ainda falta fazer.' };
+      const mensagensFim: Anthropic.MessageParam[] = [
+        ...msgs.slice(0, -1),
+        { ...ult, content: Array.isArray(ult.content) ? [...(ult.content as Anthropic.ContentBlockParam[]), nota] : [{ type: 'text', text: String(ult.content) }, nota] },
+      ];
       const fim = await anthropic.messages.create({
         model: modelo,
         max_tokens: 12000,
@@ -1712,7 +1724,7 @@ export async function responder(r: Rodada, historico: Array<{ role: string; cont
         system,
         tools,
         tool_choice: { type: 'none' },
-        messages: msgs,
+        messages: mensagensFim,
       } as Anthropic.MessageCreateParamsNonStreaming);
       addUsage(usage, fim.usage);
       const t = textoFinal(fim.content);

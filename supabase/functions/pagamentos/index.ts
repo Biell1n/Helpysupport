@@ -521,7 +521,9 @@ Deno.serve(async (req) => {
         // diminuir depois que essa mensalidade (já com elas) for paga
         if (ciclo === 'mensal' && quero < Number(p.funcionarios_extra ?? 0) && ass.vagas_subiram_em) {
           const { count: pagaDepois } = await admin.from('faturas').select('id', { count: 'exact', head: true })
-            .eq('owner_id', conta).like('descricao', 'Plano%').gt('pago_em', ass.vagas_subiram_em);
+            .eq('owner_id', conta).like('descricao', 'Plano%').not('pago_em', 'is', null)
+            // a mensalidade que já vence com as vagas novas (vencimento depois do aumento), e não uma antiga paga atrasada
+            .gt('vencimento', String(ass.vagas_subiram_em).slice(0, 10));
           if (!pagaDepois) throw new UserError('As vagas que você acrescentou entram na próxima mensalidade. Depois que ela for paga, você pode diminuir.');
         }
         await contaHelpy().pedir(`/subscriptions/${ass.asaas_assinatura}`, {
@@ -566,7 +568,8 @@ Deno.serve(async (req) => {
       if (AMBIENTE === 'producao' || ambiente === 'producao') {
         const fatores = (user.factors ?? []).filter((f) => f.status === 'verified');
         if (!fatores.length) throw new UserError('Para ligar a conta que recebe as vendas, ative a verificação em duas etapas em Conta. É o que protege o seu dinheiro.', 403);
-        const antigo = fatores.some((f) => Date.now() - new Date(f.created_at).getTime() > 864e5);
+        // conta a partir de quando o fator foi confirmado (updated_at), não de quando começou o cadastro
+        const antigo = fatores.some((f) => Date.now() - new Date(f.updated_at ?? f.created_at).getTime() > 864e5);
         if (ja && !antigo) throw new UserError('Para trocar a conta que recebe as vendas, a verificação em duas etapas precisa estar ativa há pelo menos 1 dia. Tente de novo amanhã.', 403);
       }
       const c = asaas(chave, ambiente);
@@ -595,7 +598,7 @@ Deno.serve(async (req) => {
       const { data: rec } = await admin.from('recebimentos').select('modo, ambiente').eq('owner_id', conta).maybeSingle();
       // desligar e ligar outra é o mesmo que trocar: pede as duas etapas ativas há mais de um dia
       if (rec && rec.modo !== 'carteira' && (AMBIENTE === 'producao' || rec.ambiente === 'producao')) {
-        const antigo = (user.factors ?? []).some((f) => f.status === 'verified' && Date.now() - new Date(f.created_at).getTime() > 864e5);
+        const antigo = (user.factors ?? []).some((f) => f.status === 'verified' && Date.now() - new Date(f.updated_at ?? f.created_at).getTime() > 864e5);
         if (!antigo) throw new UserError('Para desligar a conta que recebe as vendas, ative a verificação em duas etapas em Conta (ela precisa estar ativa há pelo menos 1 dia).', 403);
       }
       if (rec?.modo === 'carteira') {

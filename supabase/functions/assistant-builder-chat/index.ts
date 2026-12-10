@@ -756,7 +756,7 @@ const TOOLS: Anthropic.Beta.BetaTool[] = [
 
 const HORA_OK = /^([01]?\d|2[0-3]):[0-5]\d$/;
 
-type Ctx = { s: Session; userId: string; touched: Set<string>; maxTabelas: number; vendaInteligente?: boolean };
+type Ctx = { s: Session; userId: string; touched: Set<string>; maxTabelas: number; vendaInteligente?: boolean; sinal?: AbortSignal };
 
 async function runTool(ctx: Ctx, name: string, input: Record<string, unknown>): Promise<Record<string, unknown>> {
   const { s, touched } = ctx;
@@ -1738,24 +1738,28 @@ async function atualizarTabelaIgual(
   }
   if (!melhor) return null;
   const porChave = new Map(melhor.linhas.map((l) => [norm(l.dados?.[id0]), l] as const));
-  let mudou = 0;
-  let entrou = 0;
   const inserir: Record<string, string>[] = [];
+  const trocar: { id: string; tabela_id: string; dados: Record<string, string> }[] = [];
+  const mesma = (a: Record<string, string>, b: Record<string, string>) => {
+    const ka = Object.keys(a ?? {});
+    return ka.length === Object.keys(b).length && ka.every((k) => a[k] === b[k]);
+  };
   for (const [k, r] of novos) {
     const atual = porChave.get(k);
-    if (!atual) {
-      inserir.push(r);
-      continue;
-    }
-    if (JSON.stringify(atual.dados) !== JSON.stringify(r)) {
-      await admin.from('tabela_linhas').update({ dados: r }).eq('id', atual.id);
-      mudou++;
-    }
+    if (!atual) inserir.push(r);
+    else if (!mesma(atual.dados, r)) trocar.push({ id: atual.id, tabela_id: melhor.id, dados: r });
+  }
+  // em lotes (uma chamada por 500 linhas): linha por linha estourava o tempo com planilha grande
+  for (let i = 0; i < trocar.length; i += 500) {
+    const { error } = await admin.from('tabela_linhas').upsert(trocar.slice(i, i + 500), { onConflict: 'id' });
+    if (error) throw error;
   }
   for (let i = 0; i < inserir.length; i += 500) {
-    await admin.from('tabela_linhas').insert(inserir.slice(i, i + 500).map((dados) => ({ tabela_id: melhor!.id, dados })));
+    const { error } = await admin.from('tabela_linhas').insert(inserir.slice(i, i + 500).map((dados) => ({ tabela_id: melhor!.id, dados })));
+    if (error) throw error;
   }
-  entrou = inserir.length;
+  const mudou = trocar.length;
+  const entrou = inserir.length;
   // só tira o que sumiu quando a planilha nova é a lista completa (cobre quase tudo o que havia);
   // planilha com só uma parte dos itens é atualização parcial e não apaga nada
   const faltam = melhor.linhas.filter((l) => !novos.has(norm(l.dados?.[id0])));
@@ -2027,6 +2031,8 @@ async function chat(s: Session, userText: string, ctx: Ctx, anexos: Anexo[] = []
   // número de buscas que sobram) fazia a IA regravar no cache todo o resto (instruções e conversa) a cada rodada
   const ferramentas = [...TOOLS, { ...PESQUISA_BUILDER, max_uses: MAX_BUSCAS }];
   for (let i = 0; i < 10; i++) {
+    // a pessoa tocou em "Parar": não começa outra rodada (nem grava mais nada nas tabelas)
+    if (ctx.sinal?.aborted) break;
     const res = await anthropic.beta.messages.create({
       model,
       max_tokens: 8000,
@@ -2037,7 +2043,11 @@ async function chat(s: Session, userText: string, ctx: Ctx, anexos: Anexo[] = []
       messages: history,
       output_config: { effort: 'medium' },
       ...(usesFallback ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : {}),
-    } as Anthropic.Beta.MessageCreateParamsNonStreaming);
+    } as Anthropic.Beta.MessageCreateParamsNonStreaming, { signal: ctx.sinal }).catch((e) => {
+      if (ctx.sinal?.aborted) return null;
+      throw e;
+    });
+    if (!res) break;
     addUsage(usage, res.usage);
     buscas += Number((res.usage as { server_tool_use?: { web_search_requests?: number } })?.server_tool_use?.web_search_requests ?? 0);
 
@@ -2253,14 +2263,14 @@ Deno.serve(async (req) => {
         const { data: t } = await admin.from('canal_eventos').select('criado_em').eq('id', trava).maybeSingle();
         // trava esquecida (a função caiu no meio): vale no máximo 4 minutos
         if (t && Date.now() - new Date(t.criado_em).getTime() < 240e3) {
-          throw new UserError('Ainda estou respondendo a sua mensagem anterior (talvez em outra aba). Espere ela terminar e mande de novo.', 429);
+          throw new UserError('Ainda estou terminando a mensagem anterior. Espere alguns segundos e mande de novo.', 429);
         }
         await admin.from('canal_eventos').upsert({ id: trava, criado_em: new Date().toISOString() });
       }
       try {
       const s = await loadSession(user.id, assistantId);
       const before = JSON.stringify(s.config);
-      const { reply, usage, usageMateriais, model } = await chat(s, text, { s, userId: user.id, touched: new Set(), maxTabelas: plan.tabelas, vendaInteligente: plan.vendaInteligente }, anexos);
+      const { reply, usage, usageMateriais, model } = await chat(s, text, { s, userId: user.id, touched: new Set(), maxTabelas: plan.tabelas, vendaInteligente: plan.vendaInteligente, sinal: req.signal }, anexos);
       // a pessoa cancelou a resposta (fechou o pedido): o documento fica como estava
       if (req.signal?.aborted) {
         await logUsage(admin, user.id, assistantId, 'builder', model, usage);

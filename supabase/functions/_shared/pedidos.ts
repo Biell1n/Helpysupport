@@ -32,7 +32,8 @@ async function vendaTravadaSemAssinatura(db: SupabaseClient, ownerId: string): P
     db.from('assinaturas').select('asaas_cliente, ambiente, status').eq('owner_id', ownerId).maybeSingle(),
     db.from('uso_extra').select('taxa_vendas').eq('owner_id', ownerId).eq('status', 'aberto'),
   ]);
-  if (p?.cobranca_isenta || desteAmbiente(ass)?.asaas_cliente) return false;
+  const viva = desteAmbiente(ass);
+  if (p?.cobranca_isenta || (viva?.asaas_cliente && viva.status === 'ativa')) return false;
   const soma = (abertos ?? []).reduce((t, r) => t + Number(r.taxa_vendas ?? 0), 0);
   if (soma < TETO_TAXA_SEM_ASSINATURA) return false;
   await db.from('alertas').insert({
@@ -397,7 +398,8 @@ export async function cancelarPedido(db: SupabaseClient, ownerId: string, pedido
   const { data: ped } = await db.from('pedidos').update({ status: 'cancelado' })
     .eq('id', pedidoId).eq('owner_id', ownerId).eq('status', 'aguardando').select('link_id').maybeSingle();
   if (ped?.link_id) {
-    const conta = await contaDaLoja(db, ownerId);
+    // com as vendas pausadas o link ainda vale: tira do ar do mesmo jeito
+    const conta = await contaDaLoja(db, ownerId, true);
     await conta?.pedir(`/paymentLinks/${ped.link_id}`, { method: 'DELETE' }).catch(() => {});
   }
 }
@@ -418,15 +420,17 @@ export async function anotarPedido(
   if (!pedidos.length) return { erro: 'Diga quais produtos e quantas unidades.' };
   // pedido anotado separa o estoque: a mesma rede não segura a loja com pedidos em série
   if (!ctx.teste && ctx.conversationId) {
-    const { data: conv } = await db.from('conversations').select('ip_hash, cliente_id').eq('id', ctx.conversationId).maybeSingle();
-    // pela conta (quem entrou) ou pela rede (quem não entrou), contando esta conversa também
-    const quem = conv?.cliente_id ? { col: 'conversations.cliente_id', v: conv.cliente_id } : conv?.ip_hash ? { col: 'conversations.ip_hash', v: conv.ip_hash } : null;
+    const { data: conv } = await db.from('conversations').select('ip_hash, cliente_id, canal_id, visitor_id').eq('id', ctx.conversationId).maybeSingle();
+    // pela conta (quem entrou), pelo contato (WhatsApp, Instagram, Discord) ou pela rede (quem não entrou), contando esta conversa também
+    const quem = conv?.cliente_id ? { col: 'conversations.cliente_id', v: conv.cliente_id }
+      : conv?.canal_id && conv.visitor_id ? { col: 'conversations.visitor_id', v: conv.visitor_id }
+      : conv?.ip_hash ? { col: 'conversations.ip_hash', v: conv.ip_hash } : null;
     if (quem) {
-      const { count } = await db.from('pedidos').select('id, conversations!inner(ip_hash, cliente_id)', { count: 'exact', head: true })
+      const { count } = await db.from('pedidos').select('id, conversations!inner(ip_hash, cliente_id, visitor_id)', { count: 'exact', head: true })
         .eq('owner_id', ctx.ownerId).eq('status', 'anotado')
         .eq(quem.col, quem.v).gte('criado_em', new Date(Date.now() - 864e5).toISOString());
       // pela rede o teto é maior: no celular, muita gente sai pelo mesmo IP da operadora
-      if ((count ?? 0) >= (conv?.cliente_id ? MAX_ANOTADOS_POR_REDE : MAX_ANOTADOS_POR_REDE * 2)) {
+      if ((count ?? 0) >= (quem.col === 'conversations.ip_hash' ? MAX_ANOTADOS_POR_REDE * 2 : MAX_ANOTADOS_POR_REDE)) {
         return { erro: 'O pedido NÃO foi anotado: esta pessoa já tem vários pedidos em aberto hoje. Ofereça juntar no pedido que já existe (cancele o antigo com cancelar_pedido e anote um só) ou chamar a equipe.' };
       }
     }

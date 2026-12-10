@@ -65,6 +65,9 @@ export function Conversa({ token, assistantId, modoTeste = false, cabecalho = tr
   const [precisaEntrar, setPrecisaEntrar] = useState(false);
   const [estado, setEstado] = useState({ status: 'bot' });
   const [mensagens, setMensagens] = useState([]);
+  // quantas mensagens da pessoa a tela já mostra (para saber, depois de uma queda de internet, se a nova chegou)
+  const minhasNaTela = useRef(0);
+  minhasNaTela.current = mensagens.filter((m) => m.role === 'user').length;
   const [texto, setTexto] = useState('');
   const [pensando, setPensando] = useState(false);
   const [nota, setNota] = useState(0);
@@ -277,8 +280,9 @@ export function Conversa({ token, assistantId, modoTeste = false, cabecalho = tr
       if (conversa && (!e.status || e.status >= 500)) {
         try {
           const h = await chamar('public-chat', { ...base, action: 'history', conversation_id: conversa, visitor_id: visitorId });
-          const doFim = (h.messages ?? []).slice(-6);
-          if (doFim.some((m) => m.role === 'user' && m.content === content)) {
+          const doServidor = (h.messages ?? []).filter((m) => m.role === 'user');
+          // chegou: a última dela no servidor é esta, e o servidor já tem tantas quanto a tela (um "sim" repetido não engana)
+          if (doServidor.at(-1)?.content === content && doServidor.length >= minhasNaTela.current) {
             setMensagens(h.messages);
             absorver(h);
             // ainda sem resposta: fica esperando por ela (a resposta chega sozinha)

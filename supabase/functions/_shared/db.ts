@@ -65,7 +65,12 @@ const TOLERANCIA_ATRASO_DIAS = 5;
 async function planoEmDia<T extends { id: string; plan: string | null }>(p: T): Promise<T> {
   // teste grátis segue a data; conta interna do Helpy não depende de assinatura
   if (!p.plan || p.plan === 'trial' || p.plan === 'interno') return p;
-  const { data: ass } = await admin.from('assinaturas').select('status, proximo_vencimento').eq('owner_id', p.id).maybeSingle();
+  // conta isenta (as da casa) não depende de assinatura
+  if ((p as { cobranca_isenta?: boolean }).cobranca_isenta) return p;
+  const { data: bruta } = await admin.from('assinaturas').select('status, proximo_vencimento, ambiente').eq('owner_id', p.id).maybeSingle();
+  // assinatura de outro ambiente do Asaas (sandbox num Helpy de produção) não vale
+  const ambiente = Deno.env.get('ASAAS_AMBIENTE') === 'producao' ? 'producao' : 'sandbox';
+  const ass = bruta && (bruta.ambiente ?? 'sandbox') === ambiente ? bruta : null;
   // o plano vale até o vencimento pago (mais uns dias de folga para a cobrança cair), mesmo
   // com a assinatura "ativa": um aviso de pagamento antigo ou um aviso de atraso que se perdeu
   // não pode deixar o plano valendo para sempre
@@ -74,7 +79,8 @@ async function planoEmDia<T extends { id: string; plan: string | null }>(p: T): 
   if (ass.status !== 'cancelada') limite.setDate(limite.getDate() + TOLERANCIA_ATRASO_DIAS);
   if (Date.now() <= limite.getTime()) return p;
   const agora = new Date().toISOString();
-  await admin.from('profiles').update({ plan: 'trial', trial_ends_at: agora, funcionarios_extra: 0 }).eq('id', p.id);
+  // as vagas extras ficam guardadas (o teste encerrado não usa): se o pagamento atrasado chegar, elas voltam com o plano
+  await admin.from('profiles').update({ plan: 'trial', trial_ends_at: agora }).eq('id', p.id);
   await aparaEquipe(p.id);
   return { ...p, plan: 'trial', trial_ends_at: agora };
 }
@@ -147,7 +153,7 @@ export async function profileOf(userId: string) {
 async function lerPerfil(userId: string) {
   const { data, error } = await admin
     .from('profiles')
-    .select('id, plan, trial_ends_at, creditos_extra, funcionarios_extra, company_name, full_name, extra_ativo, extra_limite, msgs_por_conversa')
+    .select('id, plan, trial_ends_at, creditos_extra, funcionarios_extra, company_name, full_name, extra_ativo, extra_limite, msgs_por_conversa, cobranca_isenta')
     .eq('id', userId)
     .maybeSingle();
   if (error) throw error;
@@ -156,7 +162,7 @@ async function lerPerfil(userId: string) {
   const { data: novo, error: e2 } = await admin
     .from('profiles')
     .insert({ id: userId })
-    .select('id, plan, trial_ends_at, creditos_extra, funcionarios_extra, company_name, full_name, extra_ativo, extra_limite, msgs_por_conversa')
+    .select('id, plan, trial_ends_at, creditos_extra, funcionarios_extra, company_name, full_name, extra_ativo, extra_limite, msgs_por_conversa, cobranca_isenta')
     .single();
   if (e2) throw e2;
   return novo;

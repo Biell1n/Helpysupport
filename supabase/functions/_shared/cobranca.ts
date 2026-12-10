@@ -31,13 +31,15 @@ export function desteAmbiente<T extends ComAmbiente>(a: T | null | undefined): T
 }
 
 export async function guardarFatura(ownerId: string, pg: Record<string, unknown>, descricao?: string) {
+  // a data em que foi paga não muda com avisos seguintes (no cartão, o "recebido" chega dias depois do "confirmado")
+  const { data: ja } = await admin.from('faturas').select('pago_em').eq('id', String(pg.id)).maybeSingle();
   await admin.from('faturas').upsert({
     id: String(pg.id),
     owner_id: ownerId,
     valor: Number(pg.value ?? 0),
     status: String(pg.status ?? 'PENDING'),
     vencimento: pg.dueDate ? String(pg.dueDate) : null,
-    pago_em: pago(String(pg.status)) ? new Date().toISOString() : null,
+    pago_em: pago(String(pg.status)) ? ja?.pago_em ?? new Date().toISOString() : null,
     link: pg.invoiceUrl ? String(pg.invoiceUrl) : null,
     forma: FORMA[String(pg.billingType)] ?? null,
     descricao: descricao ?? (pg.description ? String(pg.description).slice(0, 200) : null),
