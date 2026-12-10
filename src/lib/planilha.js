@@ -1,7 +1,7 @@
 // Leitura de planilhas no navegador: .xlsx, .csv e texto colado.
 // O arquivo não sobe para lugar nenhum; só as linhas vão para a tabela.
 
-export const LIMITE_LINHAS = 5000;
+export const LIMITE_LINHAS = 20000;
 
 export const chavear = (s) =>
   String(s ?? '')

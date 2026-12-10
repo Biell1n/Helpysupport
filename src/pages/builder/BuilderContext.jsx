@@ -11,7 +11,7 @@ const AUTOSAVE_MS = 800;
 const clone = (x) => JSON.parse(JSON.stringify(x));
 
 export const ANEXO_ACEITA = '.pdf,.png,.jpg,.jpeg,.webp,.txt,.csv,.md,.xlsx,.zip';
-const MAX_ARQUIVO = 6 * 1024 * 1024;
+const MAX_ARQUIVO = 10 * 1024 * 1024;
 
 const base64 = (buf) => {
   const bytes = new Uint8Array(buf);
@@ -37,7 +37,7 @@ export async function prepararAnexo(arquivo) {
   }
   // conversa longa em .txt: fica a parte mais recente (o servidor ainda resume)
   if (ext === 'txt' && arquivo.size > MAX_ARQUIVO) return { nome, tipo: 'text/plain', dados: textoEmBase64(recente(await arquivo.text())) };
-  if (arquivo.size > MAX_ARQUIVO) throw new Error(`"${nome}" passa de 6 MB.`);
+  if (arquivo.size > MAX_ARQUIVO) throw new Error(`"${nome}" passa de 10 MB.`);
   if (ext === 'xlsx') {
     const abas = await lerArquivo(arquivo);
     const csv = abas

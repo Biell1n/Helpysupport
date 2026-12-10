@@ -225,6 +225,40 @@ export function janelaAlinhada<T>(ultimas: T[], total: number, base: number, pas
 
 const semAcentoA = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 
+// Materiais de apoio: até este tamanho (somados) vão inteiros nas instruções; acima, o assistente
+// consulta o trecho certo com consultar_material (documento grande nunca fica de fora)
+const MATERIAIS_INTEIROS = 150_000;
+const materiaisDe = (a: Assistant) => (a.meta?.materiais ?? []).filter((m) => m?.texto?.trim());
+const materiaisGrandes = (a: Assistant) => materiaisDe(a).reduce((t, m) => t + m.texto.length, 0) > MATERIAIS_INTEIROS;
+
+/** Os trechos dos materiais que mais falam do que foi perguntado. */
+function trechosDosMateriais(a: Assistant, termo: string, nome?: string) {
+  const palavras = [...new Set(semAcentoA(termo).split(/[^a-z0-9]+/).filter((w) => w.length >= 3))];
+  if (!palavras.length) return [];
+  const pedacos: { nome: string; texto: string; nota: number }[] = [];
+  for (const m of materiaisDe(a)) {
+    if (nome && !semAcentoA(m.nome).includes(semAcentoA(nome))) continue;
+    // pedaços de ~1.500 letras, cortados em quebra de linha, com um pouco do vizinho para não perder contexto
+    const linhas = m.texto.split('\n');
+    let atual = '';
+    const blocos: string[] = [];
+    for (const l of linhas) {
+      if (atual.length + l.length > 1500 && atual) {
+        blocos.push(atual);
+        atual = atual.slice(-200);
+      }
+      atual += `${l}\n`;
+    }
+    if (atual.trim()) blocos.push(atual);
+    for (const b of blocos) {
+      const t = semAcentoA(b);
+      const nota = palavras.reduce((n, w) => n + (t.split(w).length - 1) * (w.length >= 5 ? 2 : 1), 0);
+      if (nota > 0) pedacos.push({ nome: m.nome, texto: b.trim(), nota });
+    }
+  }
+  return pedacos.sort((x, y) => y.nota - x.nota).slice(0, 6).map(({ nome: n, texto }) => ({ material: n, trecho: texto }));
+}
+
 /** Ferramentas que só avisam a equipe: não mudam o que está sendo dito ao cliente. */
 const SO_AVISAM = new Set(['registrar_lacuna', 'avisar_equipe', 'registrar_contato']);
 
@@ -332,7 +366,8 @@ export function systemPrompt(a: Assistant, tabelas: Tabela[], agenda: AgendaConf
   const chamados = regrasDeChamado(cfg);
   const horario = chamados.ativos ? valueOf(cfg, 'horario') : '';
   const briefing = String(a.meta?.briefing ?? '').trim();
-  const materiais = (a.meta?.materiais ?? []).filter((m) => m?.texto?.trim());
+  const materiais = materiaisDe(a);
+  const consultar = materiaisGrandes(a);
   const contatos = contatosDiretos(cfg);
   const ex = eixos(a.schema, cfg);
   const vende = VENDE.includes(model as never);
@@ -387,10 +422,13 @@ ${dossie}`
 ${briefing}`
     : '';
 
-  const blocoMateriais = materiais.length
-    ? `MATERIAIS DE APOIO — documentos que o dono anexou. Use como fonte; se for prova ou exercício de aluno, use para entender o conteúdo e guiar, nunca para entregar respostas.
-${materiais.map((m) => `<material nome="${m.nome}">\n${m.texto}\n</material>`).join('\n')}`
-    : '';
+  const blocoMateriais = !materiais.length
+    ? ''
+    : consultar
+    ? `MATERIAIS DE APOIO — documentos que o dono anexou, grandes demais para ficarem aqui inteiros. Antes de responder qualquer coisa que possa estar neles, chame consultar_material com o assunto (pode chamar mais de uma vez, com outras palavras). Não diga que não sabe sem consultar. Se for prova ou exercício de aluno, use para entender o conteúdo e guiar, nunca para entregar respostas.
+${materiais.map((m) => `- "${m.nome}" (começa assim: ${m.texto.slice(0, 400).replace(/\s+/g, ' ')}…)`).join('\n')}`
+    : `MATERIAIS DE APOIO — documentos que o dono anexou. Use como fonte; se for prova ou exercício de aluno, use para entender o conteúdo e guiar, nunca para entregar respostas.
+${materiais.map((m) => `<material nome="${m.nome}">\n${m.texto}\n</material>`).join('\n')}`;
 
   const blocoChamados = chamados.ativos
     ? `CHAMADOS
@@ -605,6 +643,20 @@ export async function carregarTabelas(db: SupabaseClient, assistantId: string): 
 
 function ferramentas(a: Assistant, tabelas: Tabela[], agenda: AgendaConfig | null, loja = false, anota = false): Anthropic.Tool[] {
   const tools: Anthropic.Tool[] = [];
+  if (materiaisGrandes(a)) {
+    tools.push({
+      name: 'consultar_material',
+      description: 'Procura nos materiais de apoio do dono (documentos grandes) os trechos sobre um assunto. Use antes de responder o que pode estar neles.',
+      input_schema: {
+        type: 'object',
+        properties: {
+          termo: { type: 'string', description: 'O assunto, com as palavras que provavelmente aparecem no documento (sinônimos ajudam)' },
+          material: { type: 'string', description: 'Opcional: o nome do documento, se souber qual é' },
+        },
+        required: ['termo'],
+      },
+    });
+  }
   const model = a.business_model || a.schema?.business_model || 'produto';
 
   for (const t of tabelas) {
@@ -949,6 +1001,13 @@ async function consultarSistema(r: Rodada, t: Tabela, busca: string) {
 async function executar(r: Rodada, nome: string, args: Record<string, unknown>, tabelas: Tabela[], agenda: AgendaConfig | null) {
   const { db, assistant, conversationId } = r;
   const cfg = assistant.config;
+
+  if (nome === 'consultar_material') {
+    const achados = trechosDosMateriais(assistant, String(args.termo ?? ''), args.material ? String(args.material) : undefined);
+    return achados.length
+      ? { trechos: achados, nota: 'Responda com base nestes trechos. Se não bastarem, consulte de novo com outras palavras.' }
+      : { trechos: [], nota: 'Nada encontrado com essas palavras. Tente sinônimos ou palavras que o documento usaria; se mesmo assim não achar, siga a regra de dado que falta.' };
+  }
 
   if (nome === 'atualizar_carrinho' && r.vendas?.loja) {
     const catalogo = catalogos(assistant.schema, cfg).flatMap((c) =>

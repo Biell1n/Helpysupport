@@ -58,9 +58,16 @@ type Anexo = { nome: string; tipo: string; dados: string };
 
 const TIPOS_ANEXO = ['application/pdf', 'image/png', 'image/jpeg', 'image/webp', 'image/gif', 'text/plain', 'text/csv', 'text/markdown'];
 const MAX_ANEXOS = 4;
-const MAX_ANEXO_B64 = 9_000_000; // ~6,5 MB por arquivo (conversa do WhatsApp maior chega já cortada pelo navegador)
-const MAX_MATERIAL = 40_000; // caracteres guardados por documento
-const MAX_MATERIAIS = 6;
+const MAX_ANEXO_B64 = 14_000_000; // ~10 MB por arquivo (conversa do WhatsApp maior chega já cortada pelo navegador)
+const MAX_MENSAGEM_B64 = 28_000_000; // ~20 MB somando os arquivos de uma mensagem
+// Limite saudável: um documento normal de empresa (catálogo, cardápio, regulamento, apostila) entra inteiro.
+// PDF até 100 páginas (o máximo que a IA lê de um arquivo), lido em partes de 10 páginas ao mesmo tempo.
+const MAX_MATERIAL = 400_000; // caracteres guardados por documento (~130 páginas de texto corrido)
+const MAX_MATERIAIS = 10;
+const MAX_MATERIAIS_TOTAL = 1_200_000; // caracteres somando todos os materiais do assistente
+const MAX_PAGINAS_PDF = 100;
+const PAGINAS_POR_PARTE = 10;
+const MAX_LEITURA_CRIADOR = 300_000; // o que o criador lê de uma vez de um arquivo (o resto fica guardado e o assistente consulta)
 
 const token = () => crypto.randomUUID().replace(/-/g, '').slice(0, 16);
 const SECOES_QUE_CRESCEM = ['assistente', 'conhecimento', 'operacao', 'escalonamento', 'catalogo'];
@@ -160,7 +167,8 @@ function desfazer(s: Session, passos = 1): number {
     const metaVelha = normalizeMeta(v.meta);
     s.config = normalizeConfig(v.config);
     // o que é da conversa continua andando; o documento volta
-    s.meta = { ...metaVelha, turno: s.meta.turno, ask_counts: s.meta.ask_counts, ask_turnos: s.meta.ask_turnos, conversa: s.meta.conversa };
+    // os materiais de apoio (arquivos anexados) continuam: a versão guardada não leva o texto deles
+    s.meta = { ...metaVelha, materiais: s.meta.materiais, turno: s.meta.turno, ask_counts: s.meta.ask_counts, ask_turnos: s.meta.ask_turnos, conversa: s.meta.conversa };
     n++;
   }
   if (n) {
@@ -1555,10 +1563,54 @@ async function lerConversaDoWhatsapp(nome: string, zap: { mensagens: number; tex
     `Grave AGORA, nesta resposta, tudo o que serve, em todos os campos que couberem (catálogo e faixas, formas de pagamento, etapas, negociação, objeções, perguntas frequentes): este resumo fica disponível nas próximas mensagens, mas não deixe nada para depois. Se a conversa mostra venda negociada e a Venda inteligente está desligada, ofereça ligá-la. Depois de gravar, liste em poucas linhas os valores e limites que vieram das conversas ("Pix com 4%, até 7% para fechar no mês…") e pergunte se ainda valem hoje. Nunca grave caso de um cliente específico, só o critério.`;
 }
 
+/** Páginas de um PDF, pelo próprio arquivo (0 quando não dá para saber). */
+function paginasDoPdf(b64: string): number {
+  try {
+    const bin = atob(b64.replace(/^data:[^,]*,/, ''));
+    const tipos = (bin.match(/\/Type\s*\/Page(?![a-zA-Z])/g) ?? []).length;
+    const contagens = [...bin.matchAll(/\/Count\s+(\d+)/g)].map((m) => Number(m[1])).filter((n) => n > 0 && n < 5000);
+    return Math.max(tipos, contagens.length ? Math.max(...contagens) : 0);
+  } catch {
+    return 0;
+  }
+}
+
+const PEDIDO_TRANSCRICAO =
+  'Transcreva fielmente todo o conteúdo em texto simples, em português, para um assistente consultar depois. ' +
+  'Mantenha títulos, questões numeradas, alternativas, valores e nomes exatamente como estão. ' +
+  'Tabelas e listas de produtos ou serviços: uma linha por item, com os campos separados por " | " no formato "coluna: valor", sempre com os mesmos nomes de coluna (ex.: "produto: Ração X 10kg | preço: R$ 89,90 | marca: Y"). ' +
+  'Se houver gabarito ou respostas, transcreva numa seção "GABARITO". Imagens e gráficos: descreva em uma frase o que mostram. ' +
+  'Não resuma, não comente, não acrescente nada.';
+
+/** Uma transcrição (o arquivo todo ou uma faixa de páginas). Se o texto não couber numa resposta, pede a continuação. */
+async function transcrever(a: Anexo, usage: ReturnType<typeof emptyUsage>, faixa?: { de: number; ate: number; total: number }) {
+  const pedido = faixa
+    ? `${PEDIDO_TRANSCRICAO} Transcreva SOMENTE as páginas ${faixa.de} a ${faixa.ate} (de ${faixa.total}); comece direto na página ${faixa.de} e pare no fim da página ${faixa.ate}.`
+    : PEDIDO_TRANSCRICAO;
+  const doc = { ...(blocoDoAnexo(a) as Record<string, unknown>), cache_control: { type: 'ephemeral' } } as Anthropic.ContentBlockParam;
+  const primeira: Anthropic.MessageParam = { role: 'user', content: [doc, { type: 'text', text: pedido }] };
+  let texto = '';
+  for (let volta = 0; volta < 3; volta++) {
+    const res = await anthropic.messages.create({
+      model: MODELS.atendimento,
+      max_tokens: 16000,
+      output_config: { effort: 'low' }, // transcrever não pede raciocínio
+      messages: texto
+        ? [primeira, { role: 'assistant', content: texto.trimEnd() }, { role: 'user', content: 'Continue a transcrição exatamente de onde parou, sem repetir nada e sem comentar.' }]
+        : [primeira],
+    });
+    addUsage(usage, res.usage);
+    texto += (texto ? '\n' : '') + textOf(res.content as Array<{ type: string; text?: string }>);
+    if (res.stop_reason !== 'max_tokens') return { texto, completo: true };
+  }
+  return { texto, completo: false };
+}
+
 /**
- * Transcreve o arquivo em texto: vira material de consulta do assistente e é
- * o que o construtor lê (texto custa bem menos que o PDF/imagem em cada
- * rodada). `completo` é falso se a transcrição foi cortada pelo tamanho.
+ * PDF ou imagem vira texto pelo modelo barato (fica guardado como material e é o
+ * que o construtor lê: texto custa bem menos que o PDF/imagem em cada rodada).
+ * PDF grande é lido em faixas de páginas ao mesmo tempo, para caber no tempo da resposta.
+ * `completo` é falso se algo ficou de fora.
  */
 async function virarMaterial(a: Anexo, usage: ReturnType<typeof emptyUsage>): Promise<Material & { completo: boolean }> {
   let texto = '';
@@ -1566,28 +1618,21 @@ async function virarMaterial(a: Anexo, usage: ReturnType<typeof emptyUsage>): Pr
   if (a.tipo.startsWith('text/')) {
     texto = textoDoAnexo(a);
   } else {
-    const res = await anthropic.messages.create({
-      model: MODELS.atendimento,
-      max_tokens: 16000,
-      output_config: { effort: 'low' }, // transcrever não pede raciocínio
-      messages: [{
-        role: 'user',
-        content: [
-          blocoDoAnexo(a) as Anthropic.ContentBlockParam,
-          {
-            type: 'text',
-            text:
-              'Transcreva fielmente todo o conteúdo deste arquivo em texto simples, em português, para um assistente consultar depois. ' +
-              'Mantenha títulos, questões numeradas, alternativas, valores e nomes exatamente como estão. Tabelas: uma linha por registro, no formato "coluna: valor". ' +
-              'Se houver gabarito ou respostas, transcreva numa seção "GABARITO". Imagens e gráficos: descreva em uma frase o que mostram. ' +
-              'Não resuma, não comente, não acrescente nada.',
-          },
-        ],
-      }],
-    });
-    addUsage(usage, res.usage);
-    texto = textOf(res.content as Array<{ type: string; text?: string }>);
-    completo = res.stop_reason !== 'max_tokens';
+    const paginas = a.tipo === 'application/pdf' ? paginasDoPdf(a.dados) : 0;
+    if (paginas > MAX_PAGINAS_PDF) {
+      throw new UserError(`"${a.nome}" tem ${paginas} páginas. Mande PDFs de até ${MAX_PAGINAS_PDF} páginas (dá para dividir em partes e mandar juntos).`);
+    }
+    if (paginas > PAGINAS_POR_PARTE) {
+      const faixas: { de: number; ate: number; total: number }[] = [];
+      for (let de = 1; de <= paginas; de += PAGINAS_POR_PARTE) faixas.push({ de, ate: Math.min(paginas, de + PAGINAS_POR_PARTE - 1), total: paginas });
+      const partes = await Promise.all(faixas.map((f) => transcrever(a, usage, f)));
+      texto = partes.map((p) => p.texto.trim()).join('\n\n');
+      completo = partes.every((p) => p.completo);
+    } else {
+      const r = await transcrever(a, usage);
+      texto = r.texto;
+      completo = r.completo;
+    }
   }
   return {
     completo: completo && texto.trim().length <= MAX_MATERIAL,
@@ -1599,7 +1644,133 @@ async function virarMaterial(a: Anexo, usage: ReturnType<typeof emptyUsage>): Pr
   };
 }
 
+/** Texto em base64 (UTF-8), em pedaços para não estourar a pilha com arquivo grande. */
+function base64DoTexto(t: string): string {
+  const bytes = new TextEncoder().encode(t);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
+/**
+ * Listas grandes dentro de um PDF transcrito (linhas "coluna: valor | coluna: valor") viram tabela,
+ * pelo mesmo caminho da planilha. O texto que fica como material troca essas linhas por uma nota.
+ */
+async function listasParaTabela(ctx: Ctx, nomeArquivo: string, texto: string): Promise<{ resumo: string; resto: string } | null> {
+  const linhas = texto.split('\n');
+  type Grupo = { chaves: string[]; registros: Record<string, string>[]; idx: number[] };
+  const grupos = new Map<string, Grupo>();
+  linhas.forEach((l, i) => {
+    const partes = l.split(' | ').map((x) => x.trim()).filter(Boolean);
+    if (partes.length < 2) return;
+    const pares = partes.map((p) => {
+      const k = p.indexOf(':');
+      return k > 0 && k <= 40 ? [p.slice(0, k).trim().replace(/^[-•*]\s*/, ''), p.slice(k + 1).trim()] as const : null;
+    });
+    if (pares.some((x) => !x)) return;
+    // agrupa pela primeira coluna (produto, item, serviço…): itens com uma coluna a mais ou a menos ficam juntos
+    const chave = pares[0]![0].toLowerCase();
+    const g = grupos.get(chave) ?? { chaves: [], registros: [], idx: [] };
+    const reg: Record<string, string> = {};
+    for (const [k, v] of pares as (readonly [string, string])[]) {
+      const kk = k.toLowerCase();
+      if (!g.chaves.includes(kk)) g.chaves.push(kk);
+      reg[kk] = v;
+    }
+    g.registros.push(reg);
+    g.idx.push(i);
+    grupos.set(chave, g);
+  });
+  const grandes = [...grupos.values()].filter((g) => g.registros.length >= 20 && g.chaves.length >= 2);
+  if (!grandes.length) return null;
+  const q = (v: string) => (/[;"\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+  const csv = grandes.map((g, n) => [
+    `# Aba: ${grandes.length > 1 ? `Lista ${n + 1}` : 'Lista'}`,
+    g.chaves.map(q).join(';'),
+    ...g.registros.map((r) => g.chaves.map((k) => q(r[k] ?? '')).join(';')),
+  ].join('\n')).join('\n\n');
+  const base = nomeArquivo.replace(/\.(pdf|png|jpe?g|webp)$/i, '');
+  const resumo = await planilhaParaTabela(ctx, { nome: `${base}.csv`, tipo: 'text/csv', dados: base64DoTexto(csv) });
+  if (!resumo) return null;
+  const sair = new Set(grandes.flatMap((g) => g.idx));
+  const primeiro = new Map(grandes.map((g) => [g.idx[0], g]));
+  const resto = linhas.flatMap((l, i) => {
+    const g = primeiro.get(i);
+    if (g) return [`[Lista com ${g.registros.length} itens (${g.chaves.join(', ')}) levada para uma tabela em Dados: o assistente consulta lá.]`];
+    return sair.has(i) ? [] : [l];
+  }).join('\n');
+  return { resumo: `Do arquivo "${nomeArquivo}": ${resumo}`, resto };
+}
+
 const ehPlanilha = (a: Anexo) => a.tipo === 'text/csv' || /\.(xlsx|csv|tsv)$/i.test(a.nome);
+
+/**
+ * Planilha que já foi enviada antes (mesmas colunas e, em boa parte, os mesmos itens): atualiza a
+ * tabela que existe em vez de criar outra igual. Colunas diferentes (ex.: uma de preço, outra de
+ * estoque) ou itens diferentes continuam virando tabela nova. Os itens que já existiam mantêm a
+ * mesma linha (pedidos e estoque continuam apontando para ela).
+ */
+async function atualizarTabelaIgual(
+  ctx: Ctx, nome: string, colunas: { chave: string; rotulo: string }[], registros: Record<string, string>[],
+): Promise<string | null> {
+  const chaves = colunas.map((c) => c.chave).sort().join('|');
+  const id0 = colunas[0]?.chave;
+  if (!id0 || !registros.length) return null;
+  const norm = (v: unknown) => String(v ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+  const { data: tabs } = await admin.from('tabelas').select('id, nome').eq('owner_id', ctx.userId);
+  if (!tabs?.length) return null;
+  const { data: cols } = await admin.from('tabela_colunas').select('tabela_id, chave').in('tabela_id', tabs.map((t) => t.id));
+  const candidatas = tabs.filter((t) => (cols ?? []).filter((c) => c.tabela_id === t.id).map((c) => c.chave).sort().join('|') === chaves);
+  const novos = new Map(registros.map((r) => [norm(r[id0]), r] as const).filter(([k]) => k));
+  let melhor: { id: string; nome: string; linhas: { id: string; dados: Record<string, string> }[]; nota: number } | null = null;
+  for (const t of candidatas) {
+    const linhas: { id: string; dados: Record<string, string> }[] = [];
+    for (let de = 0; de < 25000; de += 1000) {
+      const { data } = await admin.from('tabela_linhas').select('id, dados').eq('tabela_id', t.id).order('id').range(de, de + 999);
+      linhas.push(...((data ?? []) as typeof linhas));
+      if (!data || data.length < 1000) break;
+    }
+    const existentes = new Set(linhas.map((l) => norm(l.dados?.[id0])).filter(Boolean));
+    const emComum = [...novos.keys()].filter((k) => existentes.has(k)).length;
+    // os mesmos itens (boa parte da planilha nova já está lá) ou o mesmo nome de tabela
+    const nota = emComum / Math.max(1, Math.min(novos.size, existentes.size));
+    if ((nota >= 0.6 || norm(t.nome) === norm(nome)) && (!melhor || nota > melhor.nota)) melhor = { id: t.id, nome: t.nome, linhas, nota };
+  }
+  if (!melhor) return null;
+  const porChave = new Map(melhor.linhas.map((l) => [norm(l.dados?.[id0]), l] as const));
+  let mudou = 0;
+  let entrou = 0;
+  const inserir: Record<string, string>[] = [];
+  for (const [k, r] of novos) {
+    const atual = porChave.get(k);
+    if (!atual) {
+      inserir.push(r);
+      continue;
+    }
+    if (JSON.stringify(atual.dados) !== JSON.stringify(r)) {
+      await admin.from('tabela_linhas').update({ dados: r }).eq('id', atual.id);
+      mudou++;
+    }
+  }
+  for (let i = 0; i < inserir.length; i += 500) {
+    await admin.from('tabela_linhas').insert(inserir.slice(i, i + 500).map((dados) => ({ tabela_id: melhor!.id, dados })));
+  }
+  entrou = inserir.length;
+  // só tira o que sumiu quando a planilha nova é a lista completa (cobre quase tudo o que havia);
+  // planilha com só uma parte dos itens é atualização parcial e não apaga nada
+  const faltam = melhor.linhas.filter((l) => !novos.has(norm(l.dados?.[id0])));
+  const completa = melhor.linhas.length - faltam.length >= melhor.linhas.length * 0.8;
+  let saiu = 0;
+  if (completa && faltam.length) {
+    for (let i = 0; i < faltam.length; i += 200) {
+      await admin.from('tabela_linhas').delete().in('id', faltam.slice(i, i + 200).map((l) => l.id));
+    }
+    saiu = faltam.length;
+  }
+  ctx.s.meta.tabelas_criadas = [...new Set([...(ctx.s.meta.tabelas_criadas ?? []), melhor.id])];
+  if (ctx.s.assistant_id) await admin.from('assistente_tabelas').upsert({ assistant_id: ctx.s.assistant_id, tabela_id: melhor.id });
+  return `Esta planilha é a mesma lista da tabela "${melhor.nome}", que já existia em Dados: em vez de criar outra, a tabela foi ATUALIZADA (${mudou} ${mudou === 1 ? 'item mudou' : 'itens mudaram'}, ${entrou} ${entrou === 1 ? 'novo' : 'novos'}${saiu ? `, ${saiu} que não estão mais na planilha saíram` : ''}${!completa && faltam.length ? `; ${faltam.length} que só existem na tabela continuam lá, porque a planilha parece ter só uma parte` : ''}). Diga isso à pessoa em uma frase.`;
+}
 
 /**
  * Planilha anexada vira tabela em Dados (uma por aba com dados), ligada ao
@@ -1615,12 +1786,29 @@ async function planilhaParaTabela(ctx: Ctx, a: Anexo): Promise<string | null> {
   const contexto = notas.map((x) => `Aba "${x.nome}" (não virou tabela; é instrução/teste da planilha):\n${[x.cabecalho, ...x.linhas.slice(0, 30)].map((l) => l.join(' | ')).join('\n')}`).join('\n\n');
   if (!abas.length) return null;
   const { count } = await admin.from('tabelas').select('id', { count: 'exact', head: true }).eq('owner_id', ctx.userId);
-  const cabem = Math.max(0, ctx.maxTabelas - (count ?? 0));
-  if (!cabem) return null;
+  // atualizar uma tabela que já existe não ocupa vaga do plano; criar uma nova ocupa
+  let livres = Math.max(0, ctx.maxTabelas - (count ?? 0));
+  let sobrou = 0;
   const base = a.nome.replace(/\.(xlsx|csv|tsv|txt)$/i, '').replace(/[_]+/g, ' ').trim().slice(0, 60) || 'Planilha';
   const partes: string[] = [];
-  for (const aba of abas.slice(0, cabem)) {
+  for (const aba of abas) {
     const nome = (abas.length > 1 && aba.nome ? `${base} – ${aba.nome}` : base).slice(0, 80);
+    {
+      const colunasAba = colunasDe(aba.cabecalho, aba.linhas);
+      const atualizada = await atualizarTabelaIgual(ctx, nome, colunasAba, registrosDe(colunasAba, aba.linhas)).catch((e) => {
+        console.warn('[planilha] atualizar', (e as Error).message);
+        return null;
+      });
+      if (atualizada) {
+        partes.push(atualizada);
+        continue;
+      }
+    }
+    if (livres <= 0) {
+      sobrou++;
+      continue;
+    }
+    livres--;
     const { data: tab, error } = await admin.from('tabelas')
       .insert({ owner_id: ctx.userId, nome, proposito: `Dados de "${a.nome}", consultados pelo assistente ao responder` })
       .select('id, nome').single();
@@ -1643,9 +1831,8 @@ async function planilhaParaTabela(ctx: Ctx, a: Anexo): Promise<string | null> {
     partes.push(`Tabela "${tab.nome}" (${registros.length} linhas). Colunas: ${colunas.map((c) => `${c.rotulo} (${c.tipo})`).join(', ')}.\nPrimeiras linhas:\n${amostra}`);
   }
   if (!partes.length) return null;
-  const sobrou = abas.length - Math.min(abas.length, cabem);
   return [
-    `A planilha "${a.nome}" já virou ${partes.length === 1 ? 'uma tabela' : `${partes.length} tabelas`} em Dados, ligada${partes.length === 1 ? '' : 's'} a este assistente. Ele consulta sozinho ao atender: não copie as linhas para o documento.`,
+    `A planilha "${a.nome}" já está em Dados, ligada a este assistente (veja abaixo se virou tabela nova ou atualizou uma que existia). Ele consulta sozinho ao atender: não copie as linhas para o documento.`,
     ...partes,
     sobrou ? `(${sobrou} aba(s) ficaram de fora: o plano não comporta mais tabelas. Avise a pessoa.)` : '',
     contexto,
@@ -1672,6 +1859,8 @@ function tipoReal(b64: string): string | null {
 function validarAnexos(bruto: unknown): Anexo[] {
   if (!Array.isArray(bruto) || !bruto.length) return [];
   if (bruto.length > MAX_ANEXOS) throw new UserError(`Mande até ${MAX_ANEXOS} arquivos por mensagem.`);
+  const totalB64 = bruto.reduce((t: number, x) => t + String((x as { dados?: unknown })?.dados ?? '').length, 0);
+  if (totalB64 > MAX_MENSAGEM_B64) throw new UserError('Os arquivos desta mensagem passam de 20 MB juntos. Mande uma parte agora e o resto na próxima mensagem.');
   return bruto.map((x) => {
     const a = (x ?? {}) as Record<string, unknown>;
     const nome = String(a.nome ?? 'arquivo').slice(0, 120);
@@ -1680,7 +1869,7 @@ function validarAnexos(bruto: unknown): Anexo[] {
     if (!TIPOS_ANEXO.includes(tipo)) {
       throw new UserError(`"${nome}": mande PDF, imagem (PNG, JPG), planilha (.xlsx ou .csv) ou texto. Documento do Word: salve como PDF.`);
     }
-    if (!dados || dados.length > MAX_ANEXO_B64) throw new UserError(`"${nome}" passa de 6 MB.`);
+    if (!dados || dados.length > MAX_ANEXO_B64) throw new UserError(`"${nome}" passa de 10 MB. Mande em partes menores (ou, se for PDF com muitas fotos, salve em qualidade menor).`);
     // arquivo corrompido: a IA recusava e a pessoa via "algo deu errado". Imagem com a extensão trocada
     // (PNG salvo como .jpg) vale, com o tipo certo
     if (tipo === 'application/pdf' || tipo.startsWith('image/')) {
@@ -1691,6 +1880,10 @@ function validarAnexos(bruto: unknown): Anexo[] {
       // PDF com bytes sobrando antes do %PDF (alguns programas geram assim): a IA exige que ele comece
       // exatamente com %PDF, então corta o que vem antes em vez de falhar
       if (real === 'application/pdf') {
+        const paginas = paginasDoPdf(dados);
+        if (paginas > MAX_PAGINAS_PDF) {
+          throw new UserError(`"${nome}" tem ${paginas} páginas. Mande PDFs de até ${MAX_PAGINAS_PDF} páginas (dá para dividir em partes e mandar juntos).`);
+        }
         const bin = atob(dados.replace(/^data:[^,]*,/, ''));
         const ini = bin.indexOf('%PDF');
         if (ini > 0) return { nome, tipo: real, dados: btoa(bin.slice(ini)) };
@@ -1742,11 +1935,19 @@ async function chat(s: Session, userText: string, ctx: Ctx, anexos: Anexo[] = []
       }
       const m = await virarMaterial(a, usageMateriais);
       const { completo, ...material } = m;
-      const bloco: Anthropic.Beta.BetaContentBlockParam = !a.tipo.startsWith('text/') && completo && m.texto.trim()
-        ? { type: 'text', text: `Conteúdo do arquivo "${a.nome}" (transcrito):\n${m.texto}` }
+      // catálogo ou lista grande dentro do PDF (centenas de produtos) vira tabela em Dados: o assistente
+      // acha qualquer item na hora e o preço fica num lugar só
+      const lista = !a.tipo.startsWith('text/') ? await listasParaTabela(ctx, a.nome, material.texto) : null;
+      if (lista) material.texto = lista.resto;
+      const lido = material.texto.length > MAX_LEITURA_CRIADOR
+        ? `${material.texto.slice(0, MAX_LEITURA_CRIADOR)}\n[… o arquivo continua (${material.texto.length} caracteres no total): o restante ficou guardado como material e o assistente consulta ao atender]`
+        : material.texto;
+      const bloco: Anthropic.Beta.BetaContentBlockParam = !a.tipo.startsWith('text/') && material.texto.trim()
+        ? { type: 'text', text: `${lista ? `${lista.resumo}\n\n` : ''}Conteúdo do arquivo "${a.nome}" (transcrito${completo ? '' : '; uma parte não pôde ser lida'}):\n${lido}` }
         : blocoDoAnexo(a);
-      return { bloco, material: material as Material };
+      return { bloco, material: { ...(material as Material), completo } as Material };
     } catch (e) {
+      if (e instanceof UserError) throw e;
       console.error('[anexo]', a.nome, (e as Error)?.message ?? e);
       return { bloco: blocoDoAnexo(a), material: null };
     }
@@ -1946,14 +2147,17 @@ async function chat(s: Session, userText: string, ctx: Ctx, anexos: Anexo[] = []
   const avisos: string[] = [];
   for (const m of novos) {
     if ((m as Material & { completo?: boolean }).completo === false) {
-      avisos.push(`O arquivo "${m.nome}" é grande e eu guardei só a primeira parte dele. Se o que importa está mais para o fim, mande essa parte em outro arquivo.`);
+      avisos.push(`Uma parte do arquivo "${m.nome}" não coube ou não pôde ser lida (ele é maior do que guardo de um arquivo só). Se faltou algo, mande essa parte separada.`);
     }
   }
   if (novos.length) {
     const todos = [...(s.meta.materiais ?? []), ...novos];
-    const saem = todos.slice(0, Math.max(0, todos.length - MAX_MATERIAIS));
-    if (saem.length) avisos.push(`Guardo até ${MAX_MATERIAIS} arquivos de apoio: para guardar o novo, tirei ${saem.map((m) => `"${m.nome}"`).join(', ')}. O que já foi gravado no documento continua.`);
-    s.meta.materiais = todos.slice(-MAX_MATERIAIS);
+    // até MAX_MATERIAIS arquivos e MAX_MATERIAIS_TOTAL caracteres somados: saem os mais antigos
+    let corte = Math.max(0, todos.length - MAX_MATERIAIS);
+    while (corte < todos.length - 1 && todos.slice(corte).reduce((t, m) => t + m.texto.length, 0) > MAX_MATERIAIS_TOTAL) corte++;
+    const saem = todos.slice(0, corte);
+    if (saem.length) avisos.push(`Os arquivos de apoio já somam o máximo que guardo: para guardar o novo, tirei ${saem.map((m) => `"${m.nome}"`).join(', ')}. O que já foi gravado no documento e nas tabelas continua.`);
+    s.meta.materiais = todos.slice(corte);
   }
   if (avisos.length) reply = `${reply}\n\n${avisos.map((a) => `Obs.: ${a}`).join('\n')}`;
 
