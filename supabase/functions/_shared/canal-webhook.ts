@@ -24,6 +24,7 @@ import {
   type Canal,
   DISCORD_HELPY,
   enviarPeloCanal,
+  mostrarDigitando,
   ErroDoCanal,
   jaVista,
   responderInteracaoDiscord,
@@ -66,11 +67,15 @@ async function marcarErro(canal: Canal, e: unknown) {
 }
 
 /** Uma mensagem de um contato: atende e devolve pelo mesmo canal. */
-async function atender(canal: Canal, contato: { id: string; nome?: string | null; telefone?: string | null }, texto: string | null) {
+async function atender(canal: Canal, contato: { id: string; nome?: string | null; telefone?: string | null }, texto: string | null, mensagemId?: string) {
   try {
     if (texto === null) {
       await enviarPeloCanal(admin, canal, contato.id, SO_TEXTO);
       return;
+    }
+    // o cliente vê "digitando…" enquanto o assistente pensa (com o assistente desligado no canal, não)
+    if (!(canal.config as { sem_assistente?: boolean } | null)?.sem_assistente) {
+      await mostrarDigitando(admin, canal, contato.id, mensagemId?.replace(/^(wa|ig):/, ''));
     }
     const resposta = await atenderNoCanal(admin, canal, contato, texto);
     if (resposta) await enviarPeloCanal(admin, canal, contato.id, resposta);
@@ -314,7 +319,7 @@ async function meta(req: Request): Promise<Response> {
       if (!antes) juntas.set(chave, { ...r });
       else if (r.texto !== null) antes.texto = antes.texto === null ? r.texto : `${antes.texto}\n${r.texto}`;
     }
-    for (const r of juntas.values()) await atender(r.canal, r.contato, r.texto);
+    for (const r of juntas.values()) await atender(r.canal, r.contato, r.texto, r.id);
   })());
   return ok();
 }

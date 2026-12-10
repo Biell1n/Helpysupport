@@ -249,6 +249,13 @@ export function BuilderProvider({ assistantId = null, children }) {
     return { ...d.assistant, sugerirVenda: !!d.sugerir_venda, aviso: d.aviso ?? null };
   }, [flush, assistantId]);
 
+  // antes de publicar: o que foi dito na conversa e não ficou gravado (lista vazia se está tudo lá)
+  const conferir = useCallback(async () => {
+    await flush();
+    const d = await chamar('assistant-builder-chat', { action: 'conferir', assistant_id: assistantId }).catch(() => null);
+    return d?.faltando ?? [];
+  }, [flush, assistantId]);
+
   const desfazer = useCallback(async () => {
     await flush();
     const d = await chamar('assistant-builder-chat', { action: 'undo', assistant_id: assistantId });
@@ -421,6 +428,7 @@ export function BuilderProvider({ assistantId = null, children }) {
     ligarVenda,
     vendaLigada: !!schema?.sections?.some((x) => x.key === 'venda'),
     publicar,
+    conferir,
     recomecar,
     desfazer,
     desfazerAte,

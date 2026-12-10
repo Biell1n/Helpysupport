@@ -269,6 +269,7 @@ function Tela() {
   const navigate = useNavigate();
   const avisar = useToast();
   const [publicando, setPublicando] = useState(false);
+  const [pendencias, setPendencias] = useState(null);
   const [recomecar, setRecomecar] = useState(false);
   const [desfazendo, setDesfazendo] = useState(false);
   // celular: uma coisa por vez, a conversa ou a ficha
@@ -332,9 +333,18 @@ function Tela() {
 
   const faltando = b.missing.critical.map((k) => labelOf(b.schema, k));
 
-  const publicar = async () => {
+  // primeiro confere se algo que o dono disse ficou de fora da ficha; ele decide se completa ou publica assim
+  const publicar = async (mesmoAssim = false) => {
     setPublicando(true);
     try {
+      if (!mesmoAssim && !semCriador) {
+        const faltas = await b.conferir();
+        if (faltas.length) {
+          setPendencias(faltas);
+          return;
+        }
+      }
+      setPendencias(null);
       const a = await b.publicar();
       avisar(b.editando ? 'Alterações publicadas' : 'Assistente publicado', { texto: a.aviso || 'Teste como um cliente veria.', ...(a.aviso ? { acao: { rotulo: 'Entendi', onClick: () => {} } } : {}) });
       navigate(`/painel/assistentes/${a.id}/testar`, { state: { sugerirVenda: a.sugerirVenda } });
@@ -368,7 +378,7 @@ function Tela() {
           </div>
           {/* no celular a ficha (com o Publicar) fica em outra aba: quando está pronto, o botão aparece aqui também */}
           {b.ready && (
-            <button type="button" className="btn btn-senha btn-sm builder-chat-publicar" disabled={publicando} onClick={publicar}>
+            <button type="button" className="btn btn-senha btn-sm builder-chat-publicar" disabled={publicando} onClick={() => publicar()}>
               {publicando ? <Loader2 className="spin" /> : <Check />} Publicar
             </button>
           )}
@@ -400,7 +410,7 @@ function Tela() {
               <RotateCcw /> Recomeçar
             </button>
           )}
-          <button type="button" className={`btn ${b.ready ? 'btn-senha' : 'btn-ghost'}`} disabled={publicando || !b.modelo} onClick={publicar}>
+          <button type="button" className={`btn ${b.ready ? 'btn-senha' : 'btn-ghost'}`} disabled={publicando || !b.modelo} onClick={() => publicar()}>
             {publicando ? <Loader2 className="spin" /> : <Check />}
             {b.editando ? 'Publicar alterações' : 'Publicar'}
           </button>
@@ -412,6 +422,28 @@ function Tela() {
         )}
         <Documento />
       </section>
+
+      <Confirmar
+        aberto={!!pendencias}
+        titulo="Faltou gravar isto na ficha"
+        texto={
+          <>
+            Você falou na conversa, mas ainda não está na ficha (o assistente não vai saber):
+            {(pendencias ?? []).map((p, i) => (
+              <span key={i} style={{ display: 'block', marginTop: 6 }}>• {p.disse}{p.onde ? <span className="faint"> — em {p.onde}</span> : null}</span>
+            ))}
+          </>
+        }
+        voltar="Voltar e completar"
+        acao="Publicar mesmo assim"
+        onConfirmar={() => publicar(true)}
+        onFechar={() => {
+          const lista = pendencias ?? [];
+          setPendencias(null);
+          // volta para a conversa com o pedido pronto: o criador grava o que faltou
+          if (lista.length && !semCriador) b.sendMessage(`Antes de publicar, grave na ficha o que eu disse e ficou de fora: ${lista.map((p) => p.disse).join('; ')}.`);
+        }}
+      />
 
       <Confirmar
         aberto={recomecar}

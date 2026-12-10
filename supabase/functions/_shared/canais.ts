@@ -212,6 +212,34 @@ export interface Autor {
  * Envia um texto para o contato pelo canal (respostas do assistente e da equipe).
  * Com `autor`, é a equipe respondendo pelo painel: o nome de quem atende vai junto.
  */
+/**
+ * "Digitando…" para o cliente enquanto o assistente pensa (WhatsApp: marca como lida e mostra digitando;
+ * Instagram: digitando). Nunca atrapalha a resposta: qualquer erro é ignorado.
+ */
+export async function mostrarDigitando(db: SupabaseClient, canal: Canal, contato: string, mensagemId?: string | null) {
+  try {
+    if (canal.tipo === 'whatsapp' && mensagemId) {
+      const token = await tokenDo(db, canal.id);
+      await fetch(`${GRAPH}/${canal.externo_id}/messages`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ messaging_product: 'whatsapp', status: 'read', message_id: mensagemId, typing_indicator: { type: 'text' } }),
+        signal: AbortSignal.timeout(5000),
+      });
+    } else if (canal.tipo === 'instagram') {
+      const token = await tokenDo(db, canal.id);
+      await fetch(`${GRAPH_IG}/me/messages`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ recipient: { id: contato }, sender_action: 'typing_on' }),
+        signal: AbortSignal.timeout(5000),
+      });
+    }
+  } catch {
+    /* só um sinal visual */
+  }
+}
+
 export async function enviarPeloCanal(db: SupabaseClient, canal: Canal, contato: string, texto: string, autor?: Autor | null) {
   // Discord, ticket: a conversa fica no tópico privado do servidor
   if (canal.tipo === 'discord' && contato.startsWith('ticket:')) {

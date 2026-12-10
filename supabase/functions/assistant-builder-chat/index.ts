@@ -33,7 +33,7 @@ import { inicioDoMes, planOf, trialExpirado } from '../_shared/plans.ts';
 import { colunasDe, lerAbas, registrosDe } from '../_shared/planilha.ts';
 import { retomarComRetorno } from '../_shared/canal-atender.ts';
 import {
-  allCollections, allFields, buildSchema, camposDoRamo, DO_RAMO, type CollectionDef, computeState, type Config,
+  allCollections, allFields, buildSchema, camposDoRamo, DO_RAMO, type CollectionDef, computeState, type Config, describeConfig,
   EMPTY_CONFIG, type FieldDef, hardenCollection, limpo, type Material, type MensagemBuilder, type Meta, missingCritical,
   type Modelo, MODELOS, normalizeConfig, normalizeMeta, PRICE_RE, type Schema, semNoItem, slug, valueOf, VENDA_ANOTA, VENDA_NAO, VENDA_SIM, VENDA_INTELIGENTE, VENDE,
 } from '../_shared/schema.ts';
@@ -51,6 +51,8 @@ type Session = {
   historico: Versao[];
   /** true quando o desfazer mexeu no histórico (o banco não deve criar versão) */
   historicoMexido?: boolean;
+  /** desfazer voltou a agenda: o que gravar de novo em agenda_config (null = desligar) */
+  agendaVolta?: Record<string, unknown> | null;
 };
 
 /** Arquivo que veio junto da mensagem. */
@@ -160,7 +162,11 @@ const sessionPayload = (s: Session) => ({
 });
 
 /** Volta o documento para versões anteriores. Devolve quantas voltou. */
+type ComAgenda = { agenda_espelho?: Record<string, unknown>; agenda_original?: Record<string, unknown> | null };
 function desfazer(s: Session, passos = 1): number {
+  // a agenda mora numa tabela própria: guarda como ela estava para gravar de volta depois
+  const agendaAntes = (s.meta as ComAgenda).agenda_espelho;
+  const agendaOriginal = (s.meta as ComAgenda).agenda_original;
   let n = 0;
   while (n < Math.max(1, Math.min(5, passos)) && s.historico.length) {
     const v = s.historico.shift()!;
@@ -174,8 +180,21 @@ function desfazer(s: Session, passos = 1): number {
   if (n) {
     s.historicoMexido = true;
     s.schema = buildSchema(s.meta, s.config);
+    const agendaDepois = (s.meta as ComAgenda).agenda_espelho;
+    if (agendaOriginal !== undefined) (s.meta as ComAgenda).agenda_original = agendaOriginal;
+    if (JSON.stringify(agendaAntes ?? null) !== JSON.stringify(agendaDepois ?? null)) {
+      s.agendaVolta = agendaDepois ?? (agendaOriginal === undefined ? undefined : agendaOriginal);
+    }
   }
   return n;
+}
+
+/** Depois de desfazer: a agenda volta a ser como era naquela versão do documento. */
+async function restaurarAgenda(s: Session) {
+  if (s.agendaVolta === undefined) return;
+  const volta = s.agendaVolta;
+  s.agendaVolta = undefined;
+  await admin.from('agenda_config').upsert(volta ? { ...volta, owner_id: s.owner_id } : { owner_id: s.owner_id, ativa: false });
 }
 
 // anotação que alguém deixou na planilha para resolver depois
@@ -1219,6 +1238,15 @@ async function runTool(ctx: Ctx, name: string, input: Record<string, unknown>): 
       }
       const { error } = await admin.from('agenda_config').upsert(novo);
       if (error) return { erro: 'Não consegui gravar a agenda.' };
+      // como a agenda ficou (e como era antes de o criador mexer): desfazer volta a ela também
+      {
+        const pegar = (x: Record<string, unknown> | null | undefined) => x
+          ? Object.fromEntries(['ativa', 'horarios', 'duracao_min', 'antecedencia_horas', 'intervalo_min', 'vagas', 'servicos'].filter((k) => k in x).map((k) => [k, x[k]]))
+          : null;
+        const m = s.meta as ComAgenda;
+        if (m.agenda_original === undefined) m.agenda_original = pegar(atual);
+        m.agenda_espelho = pegar({ ...(atual ?? {}), ...novo })!;
+      }
       if (!/^sim/i.test(valueOf(cfg, 'usar_agenda'))) {
         cfg.fields.usar_agenda = { value: 'Sim, marca sozinho', status: 'confirmado' };
       }
@@ -1241,6 +1269,7 @@ async function runTool(ctx: Ctx, name: string, input: Record<string, unknown>): 
 
     case 'desfazer': {
       const n = desfazer(s, Number(input.passos) || 1);
+      await restaurarAgenda(s);
       touched.add('desfazer');
       return n ? { ok: true, versoes_voltadas: n, mensagem: 'O documento voltou. O ESTADO ATUAL do sistema ainda mostra a versão antiga desta mensagem: confie no resultado e diga, em uma frase, o que voltou.' } : { erro: 'Não há versão anterior para voltar.' };
     }
@@ -2446,6 +2475,7 @@ Deno.serve(async (req) => {
       const s = await loadSession(user.id, assistantId);
       const antes = { config: structuredClone(s.config), meta: structuredClone(s.meta), schema: s.schema };
       if (!desfazer(s, 1)) throw new UserError('Não há mais nada para desfazer.');
+      await restaurarAgenda(s);
       const removidas = await apagarTabelasDesfeitas(user.id, antes.meta, s.meta);
       s.messages = [...s.messages, { role: 'aviso', content: `Desfiz um passo. ${oQueVoltou(antes, s, removidas)}` }];
       await saveSession(s);
@@ -2462,6 +2492,7 @@ Deno.serve(async (req) => {
       const limite = alvo.marco ? new Date(alvo.marco).getTime() : -Infinity;
       let passos = 0;
       while (s.historico.length && new Date(s.historico[0].em).getTime() > limite) passos += desfazer(s, 1);
+      await restaurarAgenda(s);
       const removidas = passos ? await apagarTabelasDesfeitas(user.id, antes.meta, s.meta) : [];
       const sairam = s.messages.length - (i + 1);
       s.messages = [
@@ -2478,6 +2509,57 @@ Deno.serve(async (req) => {
       s.meta.materiais = (s.meta.materiais ?? []).filter((m) => m.id !== String(body.material_id));
       await saveSession(s);
       return json(sessionPayload(s));
+    }
+
+    // antes de publicar: o que o dono disse na conversa e não ficou gravado em lugar nenhum
+    if (action === 'conferir') {
+      const s = await loadSession(user.id, assistantId);
+      const falas = s.messages.filter((m) => m.role === 'user').map((m) => String(m.content ?? '').trim()).filter((t) => t.length > 3);
+      if (!falas.length) return json({ faltando: [] });
+      const { data: tabs } = (s.meta.tabelas_criadas ?? []).length
+        ? await admin.from('tabelas').select('nome').eq('owner_id', user.id).in('id', s.meta.tabelas_criadas ?? [])
+        : { data: [] as { nome: string }[] };
+      const usage = emptyUsage();
+      const res = await anthropic.messages.create({
+        model: MODELS.builder,
+        max_tokens: 3000,
+        output_config: {
+          effort: 'low',
+          format: {
+            type: 'json_schema',
+            schema: {
+              type: 'object',
+              properties: {
+                faltando: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    properties: { disse: { type: 'string' }, onde: { type: 'string' } },
+                    required: ['disse', 'onde'],
+                    additionalProperties: false,
+                  },
+                },
+              },
+              required: ['faltando'],
+              additionalProperties: false,
+            },
+          },
+        },
+        system: 'Você confere a montagem de um atendente virtual antes de ele ir ao ar. Compare o que o DONO disse na conversa com a FICHA gravada. Liste só informações concretas que o dono deu e que NÃO estão na ficha (nem nas tabelas citadas), e que um cliente perguntaria: preço, prazo, horário, regra, forma de pagamento, endereço, política, condição. Ignore o que foi dito e depois mudado ou desfeito pelo próprio dono, opiniões, perguntas, conversa sobre a montagem e dados que já estão na ficha com outras palavras. Em "disse": a informação, curta, como o dono disse. Em "onde": o campo da ficha onde ela deveria estar (nome simples). No máximo 8 itens. Se estiver tudo gravado, devolva a lista vazia.',
+        messages: [{
+          role: 'user',
+          content: `FALAS DO DONO (em ordem):\n${falas.slice(-60).join('\n---\n').slice(-40000)}\n\nFICHA GRAVADA:\n${describeConfig(s.schema, s.config).slice(0, 60000)}${tabs?.length ? `\n\nTABELAS LIGADAS (com os itens, preços e estoque): ${tabs.map((t) => t.nome).join(', ')}` : ''}`,
+        }],
+      });
+      addUsage(usage, res.usage);
+      await logUsage(admin, user.id, assistantId, 'interno', MODELS.builder, usage);
+      let faltando: { disse: string; onde: string }[] = [];
+      try {
+        faltando = (JSON.parse(textOf(res.content as Array<{ type: string; text?: string }>))?.faltando ?? []).slice(0, 8);
+      } catch {
+        faltando = [];
+      }
+      return json({ faltando: faltando.map((f) => ({ disse: String(f.disse ?? '').slice(0, 200), onde: String(f.onde ?? '').slice(0, 60) })).filter((f) => f.disse) });
     }
 
     if (action === 'finalize') {
