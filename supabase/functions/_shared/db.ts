@@ -70,7 +70,8 @@ async function planoEmDia<T extends { id: string; plan: string | null }>(p: T): 
   const { data: bruta } = await admin.from('assinaturas').select('status, proximo_vencimento, ambiente').eq('owner_id', p.id).maybeSingle();
   // assinatura de outro ambiente do Asaas (sandbox num Helpy de produção) não vale
   const ambiente = Deno.env.get('ASAAS_AMBIENTE') === 'producao' ? 'producao' : 'sandbox';
-  const ass = bruta && (bruta.ambiente ?? 'sandbox') === ambiente ? bruta : null;
+  // assinatura de outro ambiente conta como vencida (não segura plano pago para sempre)
+  const ass = bruta && (bruta.ambiente ?? 'sandbox') !== ambiente ? { ...bruta, status: 'cancelada', proximo_vencimento: '2000-01-01' } : bruta;
   // o plano vale até o vencimento pago (mais uns dias de folga para a cobrança cair), mesmo
   // com a assinatura "ativa": um aviso de pagamento antigo ou um aviso de atraso que se perdeu
   // não pode deixar o plano valendo para sempre

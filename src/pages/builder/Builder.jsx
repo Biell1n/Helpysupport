@@ -434,15 +434,19 @@ function Tela() {
             ))}
           </>
         }
-        voltar="Voltar e completar"
+        voltar="Fechar"
+        secundaria={{
+          rotulo: 'Pedir ao criador para gravar',
+          onClick: () => {
+            const lista = pendencias ?? [];
+            setPendencias(null);
+            // volta para a conversa com o pedido pronto: o criador grava o que faltou
+            if (lista.length) b.sendMessage(`Antes de publicar, grave na ficha o que eu disse e ficou de fora: ${lista.map((p) => p.disse).join('; ')}.`);
+          },
+        }}
         acao="Publicar mesmo assim"
         onConfirmar={() => publicar(true)}
-        onFechar={() => {
-          const lista = pendencias ?? [];
-          setPendencias(null);
-          // volta para a conversa com o pedido pronto: o criador grava o que faltou
-          if (lista.length && !semCriador) b.sendMessage(`Antes de publicar, grave na ficha o que eu disse e ficou de fora: ${lista.map((p) => p.disse).join('; ')}.`);
-        }}
+        onFechar={() => setPendencias(null)}
       />
 
       <Confirmar

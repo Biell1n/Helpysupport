@@ -32,6 +32,7 @@ import { addUsage, anthropic, emptyUsage, logUsage, MODELS, textOf } from '../_s
 import { inicioDoMes, planOf, trialExpirado } from '../_shared/plans.ts';
 import { colunasDe, lerAbas, registrosDe } from '../_shared/planilha.ts';
 import { retomarComRetorno } from '../_shared/canal-atender.ts';
+import { jaVista } from '../_shared/canais.ts';
 import {
   allCollections, allFields, buildSchema, camposDoRamo, DO_RAMO, type CollectionDef, computeState, type Config, describeConfig,
   EMPTY_CONFIG, type FieldDef, hardenCollection, limpo, type Material, type MensagemBuilder, type Meta, missingCritical,
@@ -1615,7 +1616,7 @@ const PEDIDO_TRANSCRICAO =
 /** Uma transcrição (o arquivo todo ou uma faixa de páginas). Se o texto não couber numa resposta, pede a continuação. */
 async function transcrever(a: Anexo, usage: ReturnType<typeof emptyUsage>, faixa?: { de: number; ate: number; total: number }) {
   const pedido = faixa
-    ? `${PEDIDO_TRANSCRICAO} Transcreva SOMENTE as páginas ${faixa.de} a ${faixa.ate} (de ${faixa.total}), todas até o fim; comece direto na página ${faixa.de}. Antes do conteúdo de cada página, escreva uma linha "=== Página N ===" (N = número da página no arquivo).`
+    ? `${PEDIDO_TRANSCRICAO} Transcreva SOMENTE as páginas ${faixa.de} a ${faixa.ate}${faixa.total ? ` (de ${faixa.total})` : ''}, todas até o fim (se o arquivo acabar antes, pare no fim dele); comece direto na página ${faixa.de}. Antes do conteúdo de cada página, escreva uma linha "=== Página N ===" (N = número da página no arquivo).${faixa.total ? '' : ' Na PRIMEIRA linha da resposta, antes de tudo, escreva "TOTAL DE PÁGINAS: N" com quantas páginas o arquivo tem.'}`
     : PEDIDO_TRANSCRICAO;
   const doc = { ...(blocoDoAnexo(a) as Record<string, unknown>), cache_control: { type: 'ephemeral' } } as Anthropic.ContentBlockParam;
   const primeira: Anthropic.MessageParam = { role: 'user', content: [doc, { type: 'text', text: pedido }] };
@@ -1649,17 +1650,29 @@ async function virarMaterial(a: Anexo, usage: ReturnType<typeof emptyUsage>): Pr
   if (a.tipo.startsWith('text/')) {
     texto = textoDoAnexo(a);
   } else {
-    const paginas = a.tipo === 'application/pdf' ? paginasDoPdf(a.dados) : 0;
-    if (paginas > MAX_PAGINAS_PDF) {
-      throw new UserError(`"${a.nome}" tem ${paginas} páginas. Mande PDFs de até ${MAX_PAGINAS_PDF} páginas (dá para dividir em partes e mandar juntos).`);
-    }
-    if (paginas > PAGINAS_POR_PARTE) {
+    if (a.tipo === 'application/pdf') {
+      // 1ª faixa sozinha: grava o PDF no cache e diz quantas páginas o arquivo tem (a IA conta certo);
+      // as outras faixas saem juntas, lendo o PDF do cache (bem mais barato que mandar inteiro a cada uma)
+      let primeira: { texto: string; completo: boolean };
+      try {
+        primeira = await transcrever(a, usage, { de: 1, ate: PAGINAS_POR_PARTE, total: 0 });
+      } catch (e) {
+        if (/page|p[aá]gina/i.test(String((e as Error)?.message ?? ''))) {
+          throw new UserError(`"${a.nome}" passa de ${MAX_PAGINAS_PDF} páginas. Divida em partes e mande juntas.`);
+        }
+        throw e;
+      }
+      const dito = primeira.texto.match(/TOTAL DE P[ÁA]GINAS:\s*(\d+)/i);
+      primeira.texto = primeira.texto.replace(/^.*TOTAL DE P[ÁA]GINAS:\s*\d+.*\n?/im, '');
+      const paginas = Math.min(MAX_PAGINAS_PDF, dito ? Number(dito[1]) : paginasDoPdf(a.dados) || PAGINAS_POR_PARTE);
       const faixas: { de: number; ate: number; total: number }[] = [];
       for (let de = 1; de <= paginas; de += PAGINAS_POR_PARTE) faixas.push({ de, ate: Math.min(paginas, de + PAGINAS_POR_PARTE - 1), total: paginas });
-      const partes = await Promise.all(faixas.map((f) => transcrever(a, usage, f)));
+      const resto = await Promise.allSettled(faixas.slice(1).map((f) => transcrever(a, usage, f)));
+      // faixa que falhou conta como vazia: a conferência abaixo relê
+      const partes = [primeira, ...resto.map((r) => (r.status === 'fulfilled' ? r.value : { texto: '', completo: false }))];
       // confere página por página: faixa que parou no meio é relida a partir da última página que começou
       // (essa sai do texto, porque pode ter ficado pela metade)
-      const marca = (n: number) => new RegExp(`^=== Página ${n} ===`, 'm');
+      const marca = (n: number) => new RegExp(`^\\s*=+\\s*P[áa]gina\\s+${n}\\s*=+`, 'mi');
       const refazer: { i: number; de: number; corte: number }[] = [];
       faixas.forEach((f, i) => {
         let ultima = f.de - 1;
@@ -1672,12 +1685,14 @@ async function virarMaterial(a: Anexo, usage: ReturnType<typeof emptyUsage>): Pr
         refazer.push({ i, de, corte });
       });
       if (refazer.length) {
-        const novas = await Promise.all(refazer.map((r) => transcrever(a, usage, { de: r.de, ate: faixas[r.i].ate, total: paginas })));
+        const novas = await Promise.allSettled(refazer.map((r) => transcrever(a, usage, { de: r.de, ate: faixas[r.i].ate, total: paginas })));
         refazer.forEach((r, k) => {
-          partes[r.i] = { texto: `${partes[r.i].texto.slice(0, r.corte).trimEnd()}\n\n${novas[k].texto.trim()}`, completo: novas[k].completo };
+          const n = novas[k];
+          if (n.status !== 'fulfilled') return;
+          partes[r.i] = { texto: `${partes[r.i].texto.slice(0, r.corte).trimEnd()}\n\n${n.value.texto.trim()}`, completo: n.value.completo };
         });
       }
-      texto = partes.map((p) => p.texto.trim()).join('\n\n');
+      texto = partes.map((p) => p.texto.trim()).filter(Boolean).join('\n\n');
       // depois da releitura, alguma página ainda faltando: o dono fica sabendo
       completo = partes.every((p) => p.completo) && Array.from({ length: paginas }, (_, n) => n + 1).every((n) => marca(n).test(texto));
     } else {
@@ -1744,6 +1759,8 @@ async function listasParaTabela(ctx: Ctx, nomeArquivo: string, texto: string): P
   const base = nomeArquivo.replace(/\.(pdf|png|jpe?g|webp)$/i, '');
   const resumo = await planilhaParaTabela(ctx, { nome: `${base}.csv`, tipo: 'text/csv', dados: base64DoTexto(csv) }, false);
   if (!resumo) return null;
+  // alguma lista não coube no plano: o texto fica inteiro no material (nada se perde)
+  if (/ficaram de fora/.test(resumo)) return { resumo: `Do arquivo "${nomeArquivo}": ${resumo}`, resto: texto };
   const sair = new Set(grandes.flatMap((g) => g.idx));
   const primeiro = new Map(grandes.map((g) => [g.idx[0], g]));
   const resto = linhas.flatMap((l, i) => {
@@ -1763,18 +1780,27 @@ const ehPlanilha = (a: Anexo) => a.tipo === 'text/csv' || /\.(xlsx|csv|tsv)$/i.t
  * mesma linha (pedidos e estoque continuam apontando para ela).
  */
 async function atualizarTabelaIgual(
-  ctx: Ctx, nome: string, colunas: { chave: string; rotulo: string }[], registros: Record<string, string>[], apagarSumidos = true,
+  ctx: Ctx, nome: string, colunas: { chave: string; rotulo: string; tipo?: string }[], registros: Record<string, string>[], apagarSumidos = true,
 ): Promise<string | null> {
   const chaves = colunas.map((c) => c.chave).sort().join('|');
   if (!colunas.length || !registros.length) return null;
   const norm = (v: unknown) => String(v ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
   // o que identifica cada item: a primeira coluna; se ela se repete (o mesmo produto em tamanhos ou cores),
   // junta as colunas seguintes até cada linha ficar única
-  let ident = [colunas[0].chave];
-  for (let n = 1; n <= colunas.length; n++) {
-    ident = colunas.slice(0, n).map((c) => c.chave);
-    if (new Set(registros.map((r) => ident.map((k) => norm(r[k])).join('|'))).size === registros.length) break;
+  // (só colunas de texto: preço, estoque e datas mudam e não podem fazer parte da identidade do item)
+  const textuais = colunas.filter((c) => !['moeda', 'numero', 'data'].includes(String(c.tipo ?? 'texto')));
+  if (!textuais.length) return null;
+  let ident = [textuais[0].chave];
+  let unico = false;
+  for (let n = 1; n <= textuais.length; n++) {
+    ident = textuais.slice(0, n).map((c) => c.chave);
+    if (new Set(registros.map((r) => ident.map((k) => norm(r[k])).join('|'))).size === registros.length) {
+      unico = true;
+      break;
+    }
   }
+  // nem juntando as colunas de texto cada item fica único: não dá para casar com segurança (vira tabela nova)
+  if (!unico) return null;
   const chaveDe = (d: Record<string, unknown> | null | undefined) => {
     const v = ident.map((k) => norm(d?.[k]));
     return v.some(Boolean) ? v.join('|') : '';
@@ -1833,7 +1859,10 @@ async function atualizarTabelaIgual(
     }
     saiu = faltam.length;
   }
-  ctx.s.meta.tabelas_criadas = [...new Set([...(ctx.s.meta.tabelas_criadas ?? []), melhor.id])];
+  // tabela que já existia só fica ligada: "desfazer" apaga as criadas na montagem, nunca esta
+  if (!(ctx.s.meta.tabelas_criadas ?? []).includes(melhor.id)) {
+    ctx.s.meta.tabelas_ligadas = [...new Set([...(ctx.s.meta.tabelas_ligadas ?? []), melhor.id])];
+  }
   if (ctx.s.assistant_id) await admin.from('assistente_tabelas').upsert({ assistant_id: ctx.s.assistant_id, tabela_id: melhor.id });
   return `Esta planilha é a mesma lista da tabela "${melhor.nome}", que já existia em Dados: em vez de criar outra, a tabela foi ATUALIZADA (${mudou} ${mudou === 1 ? 'item mudou' : 'itens mudaram'}, ${entrou} ${entrou === 1 ? 'novo' : 'novos'}${saiu ? `, ${saiu} que não estão mais na planilha saíram` : ''}${(!completa || !apagarSumidos) && faltam.length ? `; ${faltam.length} que só existem na tabela continuam lá${apagarSumidos ? ', porque a planilha parece ter só uma parte' : ' (lista lida de PDF não apaga nada; tire em Dados se for o caso)'}` : ''}). Diga isso à pessoa em uma frase.`;
 }
@@ -1946,10 +1975,6 @@ function validarAnexos(bruto: unknown): Anexo[] {
       // PDF com bytes sobrando antes do %PDF (alguns programas geram assim): a IA exige que ele comece
       // exatamente com %PDF, então corta o que vem antes em vez de falhar
       if (real === 'application/pdf') {
-        const paginas = paginasDoPdf(dados);
-        if (paginas > MAX_PAGINAS_PDF) {
-          throw new UserError(`"${nome}" tem ${paginas} páginas. Mande PDFs de até ${MAX_PAGINAS_PDF} páginas (dá para dividir em partes e mandar juntos).`);
-        }
         const bin = atob(dados.replace(/^data:[^,]*,/, ''));
         const ini = bin.indexOf('%PDF');
         if (ini > 0) return { nome, tipo: real, dados: btoa(bin.slice(ini)) };
@@ -2219,7 +2244,7 @@ async function chat(s: Session, userText: string, ctx: Ctx, anexos: Anexo[] = []
   const avisos: string[] = [];
   for (const m of novos) {
     if ((m as Material & { completo?: boolean }).completo === false) {
-      avisos.push(`Uma parte do arquivo "${m.nome}" não coube ou não pôde ser lida (ele é maior do que guardo de um arquivo só). Se faltou algo, mande essa parte separada.`);
+      avisos.push(`Não consegui ler uma parte do arquivo "${m.nome}". Se faltou algo, mande essa parte separada (ou o arquivo de novo).`);
     }
   }
   if (novos.length) {
@@ -2513,12 +2538,19 @@ Deno.serve(async (req) => {
 
     // antes de publicar: o que o dono disse na conversa e não ficou gravado em lugar nenhum
     if (action === 'conferir') {
+      // só quem monta conversando (a conferência lê a conversa) e no máximo uma vez a cada 30 segundos
+      const { plan: planoC, payload: pc } = await planInfo(user.id);
+      if (!planoC.builderIA || pc.expirado) return json({ faltando: [] });
+      if (await jaVista(admin, `conferir:${user.id}:${Math.floor(Date.now() / 30000)}`)) return json({ faltando: [] });
       const s = await loadSession(user.id, assistantId);
       const falas = s.messages.filter((m) => m.role === 'user').map((m) => String(m.content ?? '').trim()).filter((t) => t.length > 3);
       if (!falas.length) return json({ faltando: [] });
-      const { data: tabs } = (s.meta.tabelas_criadas ?? []).length
-        ? await admin.from('tabelas').select('nome').eq('owner_id', user.id).in('id', s.meta.tabelas_criadas ?? [])
-        : { data: [] as { nome: string }[] };
+      // o que mora fora da ficha também conta: tabelas (com as colunas) e a agenda
+      const idsTab = [...(s.meta.tabelas_criadas ?? []), ...(s.meta.tabelas_ligadas ?? [])];
+      const { data: tabs } = idsTab.length
+        ? await admin.from('tabelas').select('id, nome, tabela_colunas!tabela_colunas_tabela_id_fkey(rotulo)').eq('owner_id', user.id).in('id', idsTab)
+        : { data: [] as { nome: string; tabela_colunas?: { rotulo: string }[] }[] };
+      const { data: agendaC } = await admin.from('agenda_config').select('ativa, horarios, duracao_min, intervalo_min, vagas, servicos, antecedencia_horas').eq('owner_id', user.id).maybeSingle();
       const usage = emptyUsage();
       const res = await anthropic.messages.create({
         model: MODELS.builder,
@@ -2548,11 +2580,12 @@ Deno.serve(async (req) => {
         system: 'Você confere a montagem de um atendente virtual antes de ele ir ao ar. Compare o que o DONO disse na conversa com a FICHA gravada. Liste só informações concretas que o dono deu e que NÃO estão na ficha (nem nas tabelas citadas), e que um cliente perguntaria: preço, prazo, horário, regra, forma de pagamento, endereço, política, condição. Quando o dono falou do mesmo assunto mais de uma vez, vale só a ÚLTIMA versão (a mais abaixo na lista): compare essa com a ficha e nunca cite uma versão antiga. Ignore o que ele mesmo desfez, opiniões, perguntas, conversa sobre a montagem e dados que já estão na ficha com outras palavras. Em "disse": a informação, curta, como o dono disse. Em "onde": o campo da ficha onde ela deveria estar (nome simples). No máximo 8 itens. Se estiver tudo gravado, devolva a lista vazia.',
         messages: [{
           role: 'user',
-          content: `FALAS DO DONO (em ordem):\n${falas.slice(-60).join('\n---\n').slice(-40000)}\n\nFICHA GRAVADA:\n${describeConfig(s.schema, s.config).slice(0, 60000)}${tabs?.length ? `\n\nTABELAS LIGADAS (com os itens, preços e estoque): ${tabs.map((t) => t.nome).join(', ')}` : ''}`,
+          content: `FALAS DO DONO (em ordem):\n${falas.slice(-60).join('\n---\n').slice(-40000)}\n\nFICHA GRAVADA:\n${describeConfig(s.schema, s.config).slice(0, 60000)}${tabs?.length ? `\n\nTABELAS LIGADAS (cada item, preço e estoque estão nelas): ${tabs.map((t) => `${t.nome} (colunas: ${(t.tabela_colunas ?? []).map((c) => c.rotulo).join(', ')})`).join('; ')}` : ''}${agendaC?.ativa ? `\n\nAGENDA GRAVADA: ${JSON.stringify(agendaC).slice(0, 4000)}` : ''}`,
         }],
       });
       addUsage(usage, res.usage);
-      await logUsage(admin, user.id, assistantId, 'interno', MODELS.builder, usage);
+      // conta como uma mensagem do criador (é uma leitura da conversa feita pelo mesmo modelo)
+      await logUsage(admin, user.id, assistantId, 'builder', MODELS.builder, usage);
       let faltando: { disse: string; onde: string }[] = [];
       try {
         faltando = (JSON.parse(textOf(res.content as Array<{ type: string; text?: string }>))?.faltando ?? []).slice(0, 8);

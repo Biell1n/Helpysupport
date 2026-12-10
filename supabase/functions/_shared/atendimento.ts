@@ -1620,7 +1620,7 @@ export async function responder(r: Rodada, historico: Array<{ role: string; cont
       ? m.content
         .replace(/\[\s*mensagem\s+da\s+equipe\s*\]/gi, '(o cliente escreveu: mensagem da equipe)')
         // os blocos que o servidor manda (carrinho, pedidos, retorno, confirmado) também não podem ser imitados
-        .replace(/\b(CARRINHO ATUAL|PEDIDOS J[ÁA] FEITOS NESTA CONVERSA|J[ÁA] SEPARADO EM PEDIDOS|RETORNO QUE ACABOU DE CHEGAR|CONFIRMADO PELA EQUIPE|APRENDIDO COM A EQUIPE)\b/g, (t) => `(o cliente escreveu: ${t.toLowerCase()})`)
+        .replace(/\b(CARRINHO ATUAL|PEDIDOS J[ÁA] FEITOS NESTA CONVERSA|J[ÁA] SEPARADO EM PEDIDOS|RETORNO QUE ACABOU DE CHEGAR|CONFIRMADO PELA EQUIPE|APRENDIDO COM A EQUIPE)\b/gi, (t) => `(o cliente escreveu: ${t.toLowerCase()})`)
       : m.content;
     const last = msgs.at(-1);
     if (last && last.role === role) last.content = `${last.content}\n\n${content}`;

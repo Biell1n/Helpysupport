@@ -334,7 +334,11 @@ async function meta(req: Request): Promise<Response> {
       for (const m of r.midias ?? []) {
         if (m.tipo !== 'audio') continue;
         const dito = await transcreverAudio(admin, r.canal, m);
-        if (dito) r.texto = `[Áudio do cliente, transcrito]: ${dito}`;
+        // troca só o aviso do áudio pelo que foi dito (o texto que veio junto continua)
+        if (dito) {
+          const linhas = (r.texto ?? '').split('\n').filter((l) => !/^\[Áudio —/.test(l));
+          r.texto = [...linhas, `[Áudio do cliente, transcrito]: ${dito}`].filter(Boolean).join('\n');
+        }
       }
       r.midias = (r.midias ?? []).filter((m) => m.tipo === 'imagem');
       const chave = `${r.canal.id}|${r.contato.id}`;
