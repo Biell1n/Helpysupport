@@ -254,7 +254,7 @@ export function Conversa({ token, assistantId, modoTeste = false, cabecalho = tr
       }
       if (d.precisa_login) {
         setPedeLogin(d.motivo_login || true);
-        // pediu uma pessoa sem estar logado: ao voltar do login, o pedido segue sozinho
+        // pediu login: ao voltar, a conversa segue sozinha de onde parou
         try {
           sessionStorage.setItem(`helpy_quer_equipe_${token}`, '1');
         } catch {
@@ -272,6 +272,23 @@ export function Conversa({ token, assistantId, modoTeste = false, cabecalho = tr
       }
       if (d.message) setMensagens((p) => [...p, { role: d.modo === 'recado' || d.modo === 'login' ? 'system' : 'assistant', content: d.message, novo: true }]);
     } catch (e) {
+      // a conexão caiu (celular trocou de rede, app em segundo plano), mas o servidor pode ter
+      // recebido e até respondido: confere a conversa antes de devolver a mensagem para a caixa
+      if (conversa && (!e.status || e.status >= 500)) {
+        try {
+          const h = await chamar('public-chat', { ...base, action: 'history', conversation_id: conversa, visitor_id: visitorId });
+          const doFim = (h.messages ?? []).slice(-6);
+          if (doFim.some((m) => m.role === 'user' && m.content === content)) {
+            setMensagens(h.messages);
+            absorver(h);
+            // ainda sem resposta: fica esperando por ela (a resposta chega sozinha)
+            if (h.messages.at(-1)?.role === 'user') setEsperando(true);
+            return;
+          }
+        } catch {
+          /* sem conexão de novo: devolve para a caixa */
+        }
+      }
       // não perde o que a pessoa escreveu: a mensagem volta para a caixa para tentar de novo
       setMensagens((p) => {
         const i = p.findLastIndex((m) => m.role === 'user' && m.content === content);
@@ -285,7 +302,7 @@ export function Conversa({ token, assistantId, modoTeste = false, cabecalho = tr
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [texto, pensando, conversa]);
 
-  // voltou do login depois de pedir uma pessoa: refaz o pedido uma vez, sem a pessoa repetir
+  // voltou do login: avisa a conversa uma vez, sem a pessoa precisar repetir o que queria
   useEffect(() => {
     if (!user || !conversa || !info || pensando || modoTeste) return;
     let quer = false;
@@ -295,7 +312,8 @@ export function Conversa({ token, assistantId, modoTeste = false, cabecalho = tr
     } catch {
       /* sem armazenamento */
     }
-    if (quer) enviar('Entrei na minha conta. Quero falar com alguém da equipe, por favor.');
+    // neutro: o assistente lembra por que pediu o login (marcar horário, falar com a equipe...) e segue dali
+    if (quer) enviar('Pronto, entrei na minha conta.');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, conversa, info]);
 
