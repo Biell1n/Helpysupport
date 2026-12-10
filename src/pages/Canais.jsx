@@ -377,6 +377,44 @@ function TrocarToken({ canal, onPronto }) {
   );
 }
 
+const AVISO_PADRAO = 'Agora quem te atende é a nossa equipe. Já já alguém responde por aqui.';
+
+/**
+ * Quem responde neste canal: o assistente, ou só a equipe (o dono quer atender por lá agora).
+ * Com só a equipe, as conversas novas vão direto para Atendimentos, sem a IA, e o cliente lê um aviso.
+ * Religando, as conversas que esperavam a equipe (e ninguém assumiu) voltam para o assistente.
+ */
+function QuemResponde({ semAssistente, aviso, ocupado, ondeFica, semAvisoPermitido = true, onMudar }) {
+  const [texto, setTexto] = useState(aviso ?? AVISO_PADRAO);
+  useEffect(() => setTexto(aviso ?? AVISO_PADRAO), [aviso]);
+  const mudou = texto.trim() !== (aviso ?? AVISO_PADRAO).trim();
+  return (
+    <div className="stack-sm" style={{ marginTop: 14 }}>
+      <span className="label">Quem responde {ondeFica}</span>
+      <div className="tipo-conta" role="radiogroup" aria-label={`Quem responde ${ondeFica}`}>
+        <button type="button" role="radio" aria-checked={!semAssistente} disabled={ocupado} onClick={() => semAssistente && onMudar(false)}>
+          <b>Assistente</b>
+          <span>Ele responde e chama a equipe quando precisa.</span>
+        </button>
+        <button type="button" role="radio" aria-checked={!!semAssistente} disabled={ocupado} onClick={() => !semAssistente && onMudar(true)}>
+          <b>Só a equipe</b>
+          <span>Para quando você quer atender por aqui. Tudo cai em Atendimentos e o assistente não fala.</span>
+        </button>
+      </div>
+      {semAssistente && (
+        <label className="field">
+          <span className="label">Aviso para o cliente {semAvisoPermitido && <span className="faint">(apague para não mandar aviso)</span>}</span>
+          <textarea className="input" rows={2} maxLength={300} value={texto} onChange={(e) => setTexto(e.target.value)} />
+          <span className="hint">Ele chega uma vez, quando a conversa começa. Religando o assistente, as conversas que ninguém assumiu voltam para ele.</span>
+          {mudou && (
+            <div><button type="button" className="btn btn-primary btn-sm" disabled={ocupado} onClick={() => onMudar(true, texto)}>Salvar aviso</button></div>
+          )}
+        </label>
+      )}
+    </div>
+  );
+}
+
 function CanalConectado({ canal, assistentes, ocupado, onAcao, atividade }) {
   const [config, setConfig] = useState(false);
   const [trocando, setTrocando] = useState(false);
@@ -417,6 +455,13 @@ function CanalConectado({ canal, assistentes, ocupado, onAcao, atividade }) {
         </select>
       </label>
       <LinkDoCliente canal={canal} />
+      <QuemResponde
+        ondeFica={`no ${canal.tipo === 'whatsapp' ? 'WhatsApp' : canal.tipo === 'instagram' ? 'Instagram' : 'Discord'}`}
+        semAssistente={!!canal.config?.sem_assistente}
+        aviso={canal.config?.aviso_sem_assistente}
+        ocupado={ocupado}
+        onMudar={(equipe, aviso) => onAcao('quem_responde', { equipe, ...(aviso !== undefined ? { aviso } : {}) })}
+      />
 
       <div className="canal-conta-acoes">
         <button type="button" className="btn btn-ghost btn-sm" disabled={ocupado} onClick={() => onAcao('testar')}><RefreshCw size={15} /> Testar conexão</button>
@@ -471,7 +516,7 @@ export default function Canais() {
   const carregar = useCallback(async () => {
     const [c, a] = await Promise.all([
       supabase.from('canais').select(COLUNAS).order('criado_em'),
-      supabase.from('assistants').select('id, name, foto_url, public_token').order('created_at'),
+      supabase.from('assistants').select('id, name, foto_url, public_token, meta').order('created_at'),
     ]);
     if (c.error) avisar('Não deu para carregar os canais', { erro: true, texto: c.error.message });
     setCanais(c.data ?? []);
@@ -513,6 +558,9 @@ export default function Canais() {
         else if (r.aguardando) avisar('Aguardando a Meta', { texto: r.erro });
         else avisar('A conexão falhou', { erro: true, texto: r.erro });
       }
+      if (action === 'quem_responde') {
+        avisar(extra.equipe ? 'Agora a equipe atende neste canal' : 'O assistente voltou a responder', extra.aviso !== undefined ? { texto: 'Aviso salvo.' } : undefined);
+      }
       // o número do WhatsApp passa a ter a foto do assistente novo
       if (action === 'trocar_assistente' && canal.tipo === 'whatsapp') {
         await porFotoNoWhatsApp(canal, assistentes.find((a) => a.id === extra.assistant_id));
@@ -524,6 +572,20 @@ export default function Canais() {
             : 'O Discord limita a troca de nome do bot a duas por hora; o nome muda na próxima tentativa.',
         });
       }
+      await carregar();
+    } catch (e) {
+      avisar('Não deu certo', { erro: true, texto: e.message });
+    } finally {
+      setOcupado(false);
+    }
+  };
+
+  // quem responde no site (link do chat e widget), por assistente
+  const quemNoSite = async (a, equipe, aviso) => {
+    setOcupado(true);
+    try {
+      await chamar('canais', { action: 'site_quem_responde', assistant_id: a.id, equipe, ...(aviso !== undefined ? { aviso } : {}) });
+      avisar(equipe ? 'Agora a equipe atende no site' : 'O assistente voltou a responder no site', aviso !== undefined ? { texto: 'Aviso salvo.' } : undefined);
       await carregar();
     } catch (e) {
       avisar('Não deu certo', { erro: true, texto: e.message });
@@ -590,6 +652,17 @@ export default function Canais() {
             </div>
           </div>
           <p className="muted canal-frase">Um endereço para pôr no site, na bio e no QR code do balcão. Já vem em todos os planos.</p>
+          {assistentes.map((a) => (
+            <QuemResponde
+              key={a.id}
+              ondeFica={assistentes.length > 1 ? `no site · ${a.name}` : 'no site'}
+              semAssistente={!!a.meta?.site_sem_assistente}
+              aviso={a.meta?.aviso_sem_assistente}
+              semAvisoPermitido={false}
+              ocupado={ocupado}
+              onMudar={(equipe, aviso) => quemNoSite(a, equipe, aviso)}
+            />
+          ))}
           <div className="canal-pe">
             <Link to="/painel/assistentes" className="btn btn-ghost btn-sm" style={{ alignSelf: 'flex-start' }}>Ver links e QR codes</Link>
           </div>

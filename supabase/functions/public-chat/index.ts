@@ -25,7 +25,7 @@ import { alertar, type Assistant, janelaAlinhada, responder, semDadosDeCartao } 
 import { bloqueioAtivo, textoDoBloqueio } from '../_shared/bloqueios.ts';
 import { limitePorConversa, planOf, trialExpirado } from '../_shared/plans.ts';
 import { normalizeConfig, sugestoesIniciais, valueOf } from '../_shared/schema.ts';
-import { avisarCotaDeAtendimentos, avisarCotaDeMensagens, MOTIVO_APRENDIZ, MOTIVO_RECADO, recadoPodeSeguir, usarExtra } from '../_shared/extra.ts';
+import { AVISO_DESLIGADO, avisarCotaDeAtendimentos, avisarCotaDeMensagens, MOTIVO_APRENDIZ, MOTIVO_DESLIGADO, MOTIVO_RECADO, recadoPodeSeguir, usarExtra } from '../_shared/extra.ts';
 import { ehDoCanal, receberDoCanal } from '../_shared/canal-webhook.ts';
 import { assistenteNoPlano, FORA_DO_PLANO } from '../_shared/limites.ts';
 
@@ -51,7 +51,7 @@ const MUITA_PROCURA =
   'Estamos recebendo muitas conversas agora. Para continuar, entre com sua conta tocando em "Entrar", aqui embaixo. Leva poucos segundos.';
 
 // conversa parada sem IA (motivos que não são um chamado aberto pelo assistente)
-const SEM_IA = [MOTIVO_APRENDIZ, MOTIVO_RECADO, 'Passou do limite de mensagens por atendimento.', 'As mensagens do mês do plano acabaram.'];
+const SEM_IA = [MOTIVO_APRENDIZ, MOTIVO_DESLIGADO, MOTIVO_RECADO, 'Passou do limite de mensagens por atendimento.', 'As mensagens do mês do plano acabaram.'];
 const COM_A_EQUIPE = 'Recebemos sua mensagem. Alguém da nossa equipe responde por aqui mesmo.';
 const RECADO =
   // só quem entrou com a conta deixa recado por aqui: a equipe já tem o contato da pessoa
@@ -195,6 +195,8 @@ Deno.serve(async (req) => {
         business_model: assistant.business_model,
         sugestoes: sugestoesIniciais(cfg, assistant.business_model ?? assistant.schema?.business_model ?? null),
         desafio: { agora: Date.now(), bits: BITS_DESAFIO },
+        // assistente desligado no site: a tela avisa desde o começo que quem atende é a equipe
+        ...(!teste && (assistant.meta as { site_sem_assistente?: boolean } | null)?.site_sem_assistente ? { so_equipe: true } : {}),
       });
     }
 
@@ -325,8 +327,13 @@ Deno.serve(async (req) => {
       : null;
     let c = await conversaDo(assistant.id, visitorId, clienteId, body.conversation_id);
     let recado = false;
-    // modo aprendiz: a equipe atende e o assistente só aprende (o teste do painel continua respondendo)
-    const aprendiz = !teste && assistant.modo === 'aprendiz';
+    // assistente desligado no site (o dono atende por aqui agora) ou modo aprendiz: a equipe atende
+    // e a IA não responde (o teste do painel continua respondendo)
+    const metaSite = (assistant.meta ?? {}) as { site_sem_assistente?: boolean; aviso_sem_assistente?: string | null };
+    const semAssistente = !teste && !!metaSite.site_sem_assistente;
+    const aprendiz = !teste && (assistant.modo === 'aprendiz' || semAssistente);
+    const motivoEquipe = semAssistente ? MOTIVO_DESLIGADO : MOTIVO_APRENDIZ;
+    const avisoEquipe = semAssistente ? (String(metaSite.aviso_sem_assistente ?? '').trim() || AVISO_DESLIGADO) : COM_A_EQUIPE;
     let novaComAEquipe = false;
     const ipHash = c ? null : await hashDoIp(req);
 
@@ -424,7 +431,7 @@ Deno.serve(async (req) => {
           teste,
           ...(clienteInfo ? { cliente_id: clienteInfo.id, cliente_email: clienteInfo.email, lead_nome: clienteInfo.nome, lead_contato: clienteInfo.email } : {}),
           ...(aprendiz
-            ? { status: 'waiting', titulo: 'Atendimento', motivo: MOTIVO_APRENDIZ, escalado_em: new Date().toISOString(), aprendiz: true }
+            ? { status: 'waiting', titulo: 'Atendimento', motivo: motivoEquipe, escalado_em: new Date().toISOString(), aprendiz: true }
             : recado
             ? { status: 'waiting', titulo: 'Recado', motivo: MOTIVO_RECADO, escalado_em: new Date().toISOString() }
             : {}),
@@ -502,17 +509,24 @@ Deno.serve(async (req) => {
       return json({ ...estado(c), message: RECADO, modo: 'recado' });
     }
 
-    // conversa que estava com o assistente quando o modo aprendiz foi ligado: passa para a equipe
+    // conversa que estava com o assistente quando ele foi desligado (ou o modo aprendiz ligado): passa para a equipe
     if (aprendiz && c.status === 'bot') {
       await admin.from('conversations').update({
-        status: 'waiting', titulo: 'Atendimento', motivo: MOTIVO_APRENDIZ, escalado_em: new Date().toISOString(),
+        status: 'waiting', titulo: 'Atendimento', motivo: motivoEquipe, escalado_em: new Date().toISOString(),
       }).eq('id', c.id);
       c.status = 'waiting';
+      c.motivo = motivoEquipe;
       novaComAEquipe = true;
     }
     if (novaComAEquipe) {
-      await admin.from('conversation_messages').insert({ conversation_id: c.id, role: 'system', content: COM_A_EQUIPE });
-      return json({ ...estado(c), message: COM_A_EQUIPE, modo: 'recado' });
+      await admin.from('conversation_messages').insert({ conversation_id: c.id, role: 'system', content: avisoEquipe });
+      return json({ ...estado(c), message: avisoEquipe, modo: 'recado' });
+    }
+    // o assistente foi religado no site: a conversa que esperava a equipe (e ninguém assumiu) volta para ele
+    if (!aprendiz && c.status === 'waiting' && c.motivo === MOTIVO_DESLIGADO) {
+      await admin.from('conversations').update({ status: 'bot', motivo: null, titulo: null, escalado_em: null }).eq('id', c.id);
+      c.status = 'bot';
+      c.motivo = null;
     }
 
     // a equipe assumiu: a IA sai de cena e não custa nada. Chamado aberto pelo assistente e ainda não assumido:

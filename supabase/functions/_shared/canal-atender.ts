@@ -14,7 +14,7 @@ import { bloqueioAtivo } from './bloqueios.ts';
 import { limitePorConversa, planOf, trialExpirado } from './plans.ts';
 import { assistenteNoPlano, canalNoPlano } from './limites.ts';
 import { type Canal, enviarPeloCanal, noPrivadoDoDiscord, NOMES, perfilInstagram } from './canais.ts';
-import { avisarCotaDeAtendimentos, avisarCotaDeMensagens, MOTIVO_APRENDIZ, MOTIVO_RECADO, recadoPodeSeguir, usarExtra } from './extra.ts';
+import { AVISO_DESLIGADO, avisarCotaDeAtendimentos, avisarCotaDeMensagens, MOTIVO_APRENDIZ, MOTIVO_DESLIGADO, MOTIVO_RECADO, recadoPodeSeguir, usarExtra } from './extra.ts';
 
 const PASSOU_PARA_EQUIPE =
   'Vou passar para alguém da equipe continuar daqui. É só aguardar: respondemos por aqui mesmo.';
@@ -64,8 +64,13 @@ export async function atenderNoCanal(
     });
     return null;
   }
-  // modo aprendiz: a equipe atende tudo e o assistente só aprende com os atendimentos
-  const aprendiz = (assistant as Assistant).modo === 'aprendiz';
+  // assistente desligado neste canal (o dono atende por aqui agora) ou em modo aprendiz:
+  // a equipe atende tudo e a IA não responde
+  const cfgCanal = (canal.config ?? {}) as { sem_assistente?: boolean; aviso_sem_assistente?: string | null };
+  const semAssistente = !!cfgCanal.sem_assistente;
+  const aprendiz = (assistant as Assistant).modo === 'aprendiz' || semAssistente;
+  const motivoEquipe = semAssistente ? MOTIVO_DESLIGADO : MOTIVO_APRENDIZ;
+  let foiParaEquipe = false;
   await db.from('canais').update({ ultimo_evento_em: new Date().toISOString() }).eq('id', canal.id);
 
   if (canal.tipo !== 'discord' && plan.canaisMeta === 0) {
@@ -122,13 +127,14 @@ export async function atenderNoCanal(
       lead_nome: contato.nome?.slice(0, 120) || null,
       lead_contato: contatoTexto.slice(0, 120),
       ...(aprendiz
-        ? { status: 'waiting', titulo: 'Atendimento', motivo: MOTIVO_APRENDIZ, escalado_em: new Date().toISOString(), aprendiz: true }
+        ? { status: 'waiting', titulo: 'Atendimento', motivo: motivoEquipe, escalado_em: new Date().toISOString(), aprendiz: true }
         : recado
         ? { status: 'waiting', titulo: 'Recado', motivo: MOTIVO_RECADO, escalado_em: new Date().toISOString() }
         : {}),
-    }).select('id, status, escalado_em, last_message_at').single();
+    }).select('id, status, escalado_em, last_message_at, motivo, titulo, aprendiz').single();
     if (error) throw error;
     c = nova as Conversa;
+    foiParaEquipe = aprendiz;
     // duas mensagens quase juntas de um contato novo chegam em avisos separados e
     // cada uma abriria um atendimento: fica só o mais antigo (o outro ainda está vazio)
     const { data: primeira } = await db.from('conversations')
@@ -155,17 +161,34 @@ export async function atenderNoCanal(
     await db.from('conversation_messages').insert({ conversation_id: c.id, role: 'system', content: RECADO });
     return RECADO;
   }
-  // conversa que estava com o assistente quando o modo aprendiz foi ligado: passa para a equipe
+  // conversa que estava com o assistente quando ele foi desligado (ou o modo aprendiz ligado): passa para a equipe
   if (aprendiz && c.status === 'bot') {
     await db.from('conversations').update({
-      status: 'waiting', titulo: 'Atendimento', motivo: MOTIVO_APRENDIZ, escalado_em: new Date().toISOString(),
+      status: 'waiting', titulo: 'Atendimento', motivo: motivoEquipe, escalado_em: new Date().toISOString(),
     }).eq('id', c.id);
     c.status = 'waiting';
+    c.motivo = motivoEquipe;
+    foiParaEquipe = true;
+  }
+  // o assistente foi religado: a conversa que esperava a equipe (e ninguém assumiu) volta para ele
+  if (!aprendiz && c.status === 'waiting' && c.motivo === MOTIVO_DESLIGADO) {
+    await db.from('conversations').update({ status: 'bot', motivo: null, titulo: null, escalado_em: null }).eq('id', c.id);
+    c.status = 'bot';
+    c.motivo = null;
+  }
+  // desligado: o cliente sabe que quem atende agora é a equipe (uma vez, ao chegar nela)
+  if (semAssistente && foiParaEquipe) {
+    const aviso = typeof cfgCanal.aviso_sem_assistente === 'string' ? cfgCanal.aviso_sem_assistente.trim() : AVISO_DESLIGADO;
+    if (aviso) {
+      await db.from('conversation_messages').insert({ conversation_id: c.id, role: 'system', content: aviso });
+      return aviso;
+    }
+    return null;
   }
   // a equipe está no atendimento: a IA não fala por cima
   // chamado aberto pelo assistente e ainda não assumido: ele segue ajudando no que a ficha permite;
   // assumido pela equipe, ou parado por limite, recado, aprendiz ou uso à toa: sem IA
-  const semIa = [MOTIVO_APRENDIZ, MOTIVO_RECADO, 'Passou do limite de mensagens por atendimento.', 'As mensagens do mês do plano acabaram.'];
+  const semIa = [MOTIVO_APRENDIZ, MOTIVO_DESLIGADO, MOTIVO_RECADO, 'Passou do limite de mensagens por atendimento.', 'As mensagens do mês do plano acabaram.'];
   const chamadoAberto = c.status === 'waiting' && !semIa.includes(String(c.motivo ?? '')) && (c as { titulo?: string }).titulo !== 'Uso à toa';
   if (c.status === 'human' || (c.status === 'waiting' && !chamadoAberto)) return null;
 

@@ -410,6 +410,31 @@ Deno.serve(async (req) => {
       return json({ ok: true, status });
     }
 
+    // quem responde no canal: o assistente ou só a equipe (o dono atende por lá agora). Com só a equipe,
+    // as conversas caem em Atendimentos sem a IA e o cliente recebe um aviso (o texto é do dono; vazio = sem aviso)
+    if (action === 'quem_responde') {
+      const canal = await canalDaConta(body.canal_id, conta);
+      const config = {
+        ...(canal.config ?? {}),
+        sem_assistente: body.equipe === true,
+        ...(typeof body.aviso === 'string' ? { aviso_sem_assistente: body.aviso.trim().slice(0, 300) } : {}),
+      };
+      await admin.from('canais').update({ config }).eq('id', canal.id);
+      return json({ ok: true, sem_assistente: config.sem_assistente, aviso_sem_assistente: config.aviso_sem_assistente ?? null });
+    }
+    // o mesmo para o site (link do chat e widget), por assistente
+    if (action === 'site_quem_responde') {
+      const { data: a } = await admin.from('assistants').select('id, owner_id, meta').eq('id', String(body.assistant_id ?? '')).maybeSingle();
+      if (!a || a.owner_id !== conta) throw new UserError('Escolha um dos seus assistentes.');
+      const meta = {
+        ...((a.meta ?? {}) as Record<string, unknown>),
+        site_sem_assistente: body.equipe === true,
+        ...(typeof body.aviso === 'string' ? { aviso_sem_assistente: body.aviso.trim().slice(0, 300) } : {}),
+      };
+      await admin.from('assistants').update({ meta }).eq('id', a.id);
+      return json({ ok: true, sem_assistente: meta.site_sem_assistente, aviso_sem_assistente: meta.aviso_sem_assistente ?? null });
+    }
+
     if (action === 'trocar_assistente') {
       const canal = await canalDaConta(body.canal_id, conta);
       const { data: a } = await admin.from('assistants').select('id, owner_id, name, foto_url, config').eq('id', String(body.assistant_id ?? '')).maybeSingle();

@@ -122,6 +122,10 @@ export async function avisarCotaDeMensagens(
 /** Conversa que foi direto para a equipe porque o assistente está em modo aprendiz. */
 export const MOTIVO_APRENDIZ = 'O assistente está aprendendo: a equipe atende e ele observa.';
 export const MOTIVO_RECADO = 'Chegou com a cota do plano esgotada: o assistente não respondeu.';
+/** Conversa que foi direto para a equipe porque o assistente está desligado naquele canal (ou no site). */
+export const MOTIVO_DESLIGADO = 'O assistente está desligado neste canal: a equipe atende.';
+/** O que o cliente lê quando o assistente está desligado e o dono não escreveu outro aviso. */
+export const AVISO_DESLIGADO = 'Agora quem te atende é a nossa equipe. Já já alguém responde por aqui.';
 
 /**
  * A equipe devolveu um recado para o assistente. Ele só responde se a conta
