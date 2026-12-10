@@ -1578,7 +1578,8 @@ function paginasDoPdf(b64: string): number {
 const PEDIDO_TRANSCRICAO =
   'Transcreva fielmente todo o conteúdo em texto simples, em português, para um assistente consultar depois. ' +
   'Mantenha títulos, questões numeradas, alternativas, valores e nomes exatamente como estão. ' +
-  'Tabelas e listas de produtos ou serviços: uma linha por item, com os campos separados por " | " no formato "coluna: valor", sempre com os mesmos nomes de coluna (ex.: "produto: Ração X 10kg | preço: R$ 89,90 | marca: Y"). ' +
+  'Tabelas e listas de produtos ou serviços: uma linha por item, com os campos separados por " | " no formato "coluna: valor", com os nomes das colunas como estão no cabeçalho do arquivo, sempre os mesmos (ex.: "produto: Ração X 10kg | preço: R$ 89,90 | marca: Y"). ' +
+  'Copie cada valor COMPLETO, palavra por palavra (nome inteiro do item, com números, códigos e medidas), mesmo que pareça repetitivo ou longo: nunca abrevie, encurte, resuma nem pule itens. ' +
   'Se houver gabarito ou respostas, transcreva numa seção "GABARITO". Imagens e gráficos: descreva em uma frase o que mostram. ' +
   'Não resuma, não comente, não acrescente nada.';
 
@@ -1594,7 +1595,8 @@ async function transcrever(a: Anexo, usage: ReturnType<typeof emptyUsage>, faixa
     const res = await anthropic.messages.create({
       model: MODELS.atendimento,
       max_tokens: 16000,
-      output_config: { effort: 'low' }, // transcrever não pede raciocínio
+      // fidelidade antes de custo: com esforço baixo ele encurtava nomes de itens em listas longas
+      output_config: { effort: 'medium' },
       messages: texto
         ? [primeira, { role: 'assistant', content: texto.trimEnd() }, { role: 'user', content: 'Continue a transcrição exatamente de onde parou, sem repetir nada e sem comentar.' }]
         : [primeira],
@@ -1711,7 +1713,7 @@ async function listasParaTabela(ctx: Ctx, nomeArquivo: string, texto: string): P
     ...g.registros.map((r) => g.chaves.map((k) => q(r[k] ?? '')).join(';')),
   ].join('\n')).join('\n\n');
   const base = nomeArquivo.replace(/\.(pdf|png|jpe?g|webp)$/i, '');
-  const resumo = await planilhaParaTabela(ctx, { nome: `${base}.csv`, tipo: 'text/csv', dados: base64DoTexto(csv) });
+  const resumo = await planilhaParaTabela(ctx, { nome: `${base}.csv`, tipo: 'text/csv', dados: base64DoTexto(csv) }, false);
   if (!resumo) return null;
   const sair = new Set(grandes.flatMap((g) => g.idx));
   const primeiro = new Map(grandes.map((g) => [g.idx[0], g]));
@@ -1732,17 +1734,27 @@ const ehPlanilha = (a: Anexo) => a.tipo === 'text/csv' || /\.(xlsx|csv|tsv)$/i.t
  * mesma linha (pedidos e estoque continuam apontando para ela).
  */
 async function atualizarTabelaIgual(
-  ctx: Ctx, nome: string, colunas: { chave: string; rotulo: string }[], registros: Record<string, string>[],
+  ctx: Ctx, nome: string, colunas: { chave: string; rotulo: string }[], registros: Record<string, string>[], apagarSumidos = true,
 ): Promise<string | null> {
   const chaves = colunas.map((c) => c.chave).sort().join('|');
-  const id0 = colunas[0]?.chave;
-  if (!id0 || !registros.length) return null;
+  if (!colunas.length || !registros.length) return null;
   const norm = (v: unknown) => String(v ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+  // o que identifica cada item: a primeira coluna; se ela se repete (o mesmo produto em tamanhos ou cores),
+  // junta as colunas seguintes até cada linha ficar única
+  let ident = [colunas[0].chave];
+  for (let n = 1; n <= colunas.length; n++) {
+    ident = colunas.slice(0, n).map((c) => c.chave);
+    if (new Set(registros.map((r) => ident.map((k) => norm(r[k])).join('|'))).size === registros.length) break;
+  }
+  const chaveDe = (d: Record<string, unknown> | null | undefined) => {
+    const v = ident.map((k) => norm(d?.[k]));
+    return v.some(Boolean) ? v.join('|') : '';
+  };
   const { data: tabs } = await admin.from('tabelas').select('id, nome').eq('owner_id', ctx.userId);
   if (!tabs?.length) return null;
   const { data: cols } = await admin.from('tabela_colunas').select('tabela_id, chave').in('tabela_id', tabs.map((t) => t.id));
   const candidatas = tabs.filter((t) => (cols ?? []).filter((c) => c.tabela_id === t.id).map((c) => c.chave).sort().join('|') === chaves);
-  const novos = new Map(registros.map((r) => [norm(r[id0]), r] as const).filter(([k]) => k));
+  const novos = new Map(registros.map((r) => [chaveDe(r), r] as const).filter(([k]) => k));
   let melhor: { id: string; nome: string; linhas: { id: string; dados: Record<string, string> }[]; nota: number } | null = null;
   for (const t of candidatas) {
     const linhas: { id: string; dados: Record<string, string> }[] = [];
@@ -1751,14 +1763,14 @@ async function atualizarTabelaIgual(
       linhas.push(...((data ?? []) as typeof linhas));
       if (!data || data.length < 1000) break;
     }
-    const existentes = new Set(linhas.map((l) => norm(l.dados?.[id0])).filter(Boolean));
+    const existentes = new Set(linhas.map((l) => chaveDe(l.dados)).filter(Boolean));
     const emComum = [...novos.keys()].filter((k) => existentes.has(k)).length;
     // os mesmos itens (boa parte da planilha nova já está lá) ou o mesmo nome de tabela
     const nota = emComum / Math.max(1, Math.min(novos.size, existentes.size));
     if ((nota >= 0.6 || norm(t.nome) === norm(nome)) && (!melhor || nota > melhor.nota)) melhor = { id: t.id, nome: t.nome, linhas, nota };
   }
   if (!melhor) return null;
-  const porChave = new Map(melhor.linhas.map((l) => [norm(l.dados?.[id0]), l] as const));
+  const porChave = new Map(melhor.linhas.map((l) => [chaveDe(l.dados), l] as const));
   const inserir: Record<string, string>[] = [];
   const trocar: { id: string; tabela_id: string; dados: Record<string, string> }[] = [];
   const mesma = (a: Record<string, string>, b: Record<string, string>) => {
@@ -1783,10 +1795,10 @@ async function atualizarTabelaIgual(
   const entrou = inserir.length;
   // só tira o que sumiu quando a planilha nova é a lista completa (cobre quase tudo o que havia);
   // planilha com só uma parte dos itens é atualização parcial e não apaga nada
-  const faltam = melhor.linhas.filter((l) => !novos.has(norm(l.dados?.[id0])));
+  const faltam = melhor.linhas.filter((l) => !novos.has(chaveDe(l.dados)));
   const completa = melhor.linhas.length - faltam.length >= melhor.linhas.length * 0.8;
   let saiu = 0;
-  if (completa && faltam.length) {
+  if (apagarSumidos && completa && faltam.length) {
     for (let i = 0; i < faltam.length; i += 200) {
       await admin.from('tabela_linhas').delete().in('id', faltam.slice(i, i + 200).map((l) => l.id));
     }
@@ -1794,14 +1806,14 @@ async function atualizarTabelaIgual(
   }
   ctx.s.meta.tabelas_criadas = [...new Set([...(ctx.s.meta.tabelas_criadas ?? []), melhor.id])];
   if (ctx.s.assistant_id) await admin.from('assistente_tabelas').upsert({ assistant_id: ctx.s.assistant_id, tabela_id: melhor.id });
-  return `Esta planilha é a mesma lista da tabela "${melhor.nome}", que já existia em Dados: em vez de criar outra, a tabela foi ATUALIZADA (${mudou} ${mudou === 1 ? 'item mudou' : 'itens mudaram'}, ${entrou} ${entrou === 1 ? 'novo' : 'novos'}${saiu ? `, ${saiu} que não estão mais na planilha saíram` : ''}${!completa && faltam.length ? `; ${faltam.length} que só existem na tabela continuam lá, porque a planilha parece ter só uma parte` : ''}). Diga isso à pessoa em uma frase.`;
+  return `Esta planilha é a mesma lista da tabela "${melhor.nome}", que já existia em Dados: em vez de criar outra, a tabela foi ATUALIZADA (${mudou} ${mudou === 1 ? 'item mudou' : 'itens mudaram'}, ${entrou} ${entrou === 1 ? 'novo' : 'novos'}${saiu ? `, ${saiu} que não estão mais na planilha saíram` : ''}${(!completa || !apagarSumidos) && faltam.length ? `; ${faltam.length} que só existem na tabela continuam lá${apagarSumidos ? ', porque a planilha parece ter só uma parte' : ' (lista lida de PDF não apaga nada; tire em Dados se for o caso)'}` : ''}). Diga isso à pessoa em uma frase.`;
 }
 
 /**
  * Planilha anexada vira tabela em Dados (uma por aba com dados), ligada ao
  * assistente. O construtor recebe só o resumo e uma amostra, não as linhas.
  */
-async function planilhaParaTabela(ctx: Ctx, a: Anexo): Promise<string | null> {
+async function planilhaParaTabela(ctx: Ctx, a: Anexo, apagarSumidos = true): Promise<string | null> {
   const todasAbas = lerAbas(textoDoAnexo(a));
   if (!todasAbas.length) return null;
   // aba de instruções, testes ou exemplos não é dado para o atendimento: vira só contexto
@@ -1820,7 +1832,7 @@ async function planilhaParaTabela(ctx: Ctx, a: Anexo): Promise<string | null> {
     const nome = (abas.length > 1 && aba.nome ? `${base} – ${aba.nome}` : base).slice(0, 80);
     {
       const colunasAba = colunasDe(aba.cabecalho, aba.linhas);
-      const atualizada = await atualizarTabelaIgual(ctx, nome, colunasAba, registrosDe(colunasAba, aba.linhas)).catch((e) => {
+      const atualizada = await atualizarTabelaIgual(ctx, nome, colunasAba, registrosDe(colunasAba, aba.linhas), apagarSumidos).catch((e) => {
         console.warn('[planilha] atualizar', (e as Error).message);
         return null;
       });
