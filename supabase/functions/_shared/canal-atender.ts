@@ -177,7 +177,9 @@ export async function atenderNoCanal(
       .eq('conversation_id', c.id).eq('role', 'user')
       .order('created_at', { ascending: false }).limit(1).maybeSingle();
     if (ultimaMsg && ultimaMsg.id !== minha.id) return null;
-    // contato disparando mensagens (robô ou abuso): guarda, mas não chama a IA
+  }
+  // contato disparando mensagens (robô ou abuso), em qualquer canal: guarda, mas não chama a IA
+  {
     const { count: noMinuto } = await db.from('conversation_messages').select('id', { count: 'exact', head: true })
       .eq('conversation_id', c.id).eq('role', 'user').gte('created_at', new Date(Date.now() - 60e3).toISOString());
     if ((noMinuto ?? 0) > MAX_POR_MINUTO) return null;

@@ -555,14 +555,15 @@ Deno.serve(async (req) => {
 
     if (action === 'loja_conectar') {
       const chave = String(body.chave ?? '').trim();
-      const ambiente = (body.ambiente === 'producao' ? 'producao' : 'sandbox') as Ambiente;
+      // em produção só vale conta de produção: o sandbox daria "pago" com cartão de teste
+      const ambiente = (AMBIENTE === 'producao' ? 'producao' : body.ambiente === 'producao' ? 'producao' : 'sandbox') as Ambiente;
       if (chave.length < 30) throw new UserError('Cole a chave de API completa do Asaas (começa com $aact_).');
       const { data: ja } = await admin.from('recebimentos').select('modo, conta_nome').eq('owner_id', conta).maybeSingle();
       if (ja?.modo === 'carteira') throw new UserError('Esta empresa já recebe pela Carteira Helpy.');
       // quem decide para onde vai o dinheiro das vendas precisa da verificação em duas etapas;
       // para TROCAR a conta, ela precisa estar ligada há mais de um dia (quem roubou a senha e
       // ligou as duas etapas agora não desvia as vendas na hora)
-      if (ambiente === 'producao') {
+      if (AMBIENTE === 'producao' || ambiente === 'producao') {
         const fatores = (user.factors ?? []).filter((f) => f.status === 'verified');
         if (!fatores.length) throw new UserError('Para ligar a conta que recebe as vendas, ative a verificação em duas etapas em Conta. É o que protege o seu dinheiro.', 403);
         const antigo = fatores.some((f) => Date.now() - new Date(f.created_at).getTime() > 864e5);
@@ -593,7 +594,7 @@ Deno.serve(async (req) => {
     if (action === 'loja_desconectar') {
       const { data: rec } = await admin.from('recebimentos').select('modo, ambiente').eq('owner_id', conta).maybeSingle();
       // desligar e ligar outra é o mesmo que trocar: pede as duas etapas ativas há mais de um dia
-      if (rec && rec.modo !== 'carteira' && rec.ambiente === 'producao') {
+      if (rec && rec.modo !== 'carteira' && (AMBIENTE === 'producao' || rec.ambiente === 'producao')) {
         const antigo = (user.factors ?? []).some((f) => f.status === 'verified' && Date.now() - new Date(f.created_at).getTime() > 864e5);
         if (!antigo) throw new UserError('Para desligar a conta que recebe as vendas, ative a verificação em duas etapas em Conta (ela precisa estar ativa há pelo menos 1 dia).', 403);
       }

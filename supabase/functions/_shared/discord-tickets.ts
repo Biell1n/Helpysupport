@@ -39,6 +39,7 @@ import {
   urlPermissoesMontagem,
 } from './canais.ts';
 import { atenderNoCanal } from './canal-atender.ts';
+import { bloqueioAtivo, textoDoBloqueio } from './bloqueios.ts';
 
 const AZUL = 0x1f66f4;
 const SITE = Deno.env.get('SITE_URL') ?? 'https://helpysupport.com';
@@ -536,6 +537,14 @@ async function publicarPainel(canal: Canal): Promise<string> {
 async function abrirTicket(canal: Canal, pessoa: Pessoa, membro: Membro | undefined, ondeEsta?: string): Promise<string> {
   const painel = canal.config.painel_canal || ondeEsta;
   if (!painel) return 'O atendimento ainda não foi configurado neste servidor. Quem administra pode usar /helpy-config.';
+
+  // quem foi banido ou pausado num ticket não escapa abrindo outro: o bloqueio vale para a pessoa
+  const { data: antigos } = await admin.from('discord_tickets').select('thread_id')
+    .eq('canal_id', canal.id).eq('cliente_id', pessoa.id).order('criado_em', { ascending: false }).limit(20);
+  for (const t of antigos ?? []) {
+    const b = await bloqueioAtivo(admin, canal.owner_id, { visitorId: `discord:${contatoDo(t.thread_id)}` });
+    if (b) return textoDoBloqueio(b);
+  }
 
   const { data: aberto } = await admin.from('discord_tickets').select('thread_id')
     .eq('canal_id', canal.id).eq('cliente_id', pessoa.id).is('fechado_em', null)

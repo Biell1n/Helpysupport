@@ -1420,7 +1420,11 @@ function docState(s: Session): string {
       const e = s.config.fields[f.key];
       const v = valueOf(s.config, f.key);
       // campos que acumulam (regras) vão inteiros: o modelo às vezes reescreve o campo todo e não pode perder o fim
-      const estado = e?.status === 'ignorado' ? 'DISPENSADO' : v ? `= ${JSON.stringify(v.slice(0, f.accumulates ? 4000 : 300))}` : 'vazio';
+      // os outros também vão quase inteiros: cortado, o modelo "corrigia" o campo e apagava o resto
+      const max = f.accumulates ? 4000 : 2000;
+      const estado = e?.status === 'ignorado' ? 'DISPENSADO' : v
+        ? `= ${JSON.stringify(v.slice(0, max))}${v.length > max ? ` [cortado aqui: o campo tem ${v.length} caracteres; não reescreva ele inteiro, só acrescente]` : ''}`
+        : 'vazio';
       linhas.push(`  campo ${f.key} · ${f.label} [${f.importance}]${f.options ? ` opções: ${f.options.join(' / ')}` : ''} → ${estado}`);
     }
     for (const c of sec.collections) {
@@ -1586,7 +1590,7 @@ async function virarMaterial(a: Anexo, usage: ReturnType<typeof emptyUsage>): Pr
     completo = res.stop_reason !== 'max_tokens';
   }
   return {
-    completo,
+    completo: completo && texto.trim().length <= MAX_MATERIAL,
     id: crypto.randomUUID().slice(0, 8),
     nome: a.nome.slice(0, 120),
     tipo: a.tipo,
@@ -1938,7 +1942,20 @@ async function chat(s: Session, userText: string, ctx: Ctx, anexos: Anexo[] = []
   if (!reply) reply = 'Recebi e já gravei o que deu no documento. Quer que eu continue de onde parei?';
 
   const novos = preparados.map((p) => p.material).filter((m): m is Material => !!m && !!m.texto);
-  if (novos.length) s.meta.materiais = [...(s.meta.materiais ?? []), ...novos].slice(-MAX_MATERIAIS);
+  // o dono fica sabendo quando um arquivo não coube inteiro ou quando um antigo saiu para dar lugar
+  const avisos: string[] = [];
+  for (const m of novos) {
+    if ((m as Material & { completo?: boolean }).completo === false) {
+      avisos.push(`O arquivo "${m.nome}" é grande e eu guardei só a primeira parte dele. Se o que importa está mais para o fim, mande essa parte em outro arquivo.`);
+    }
+  }
+  if (novos.length) {
+    const todos = [...(s.meta.materiais ?? []), ...novos];
+    const saem = todos.slice(0, Math.max(0, todos.length - MAX_MATERIAIS));
+    if (saem.length) avisos.push(`Guardo até ${MAX_MATERIAIS} arquivos de apoio: para guardar o novo, tirei ${saem.map((m) => `"${m.nome}"`).join(', ')}. O que já foi gravado no documento continua.`);
+    s.meta.materiais = todos.slice(-MAX_MATERIAIS);
+  }
+  if (avisos.length) reply = `${reply}\n\n${avisos.map((a) => `Obs.: ${a}`).join('\n')}`;
 
   s.messages = [
     ...s.messages,
@@ -2024,6 +2041,19 @@ Deno.serve(async (req) => {
         }
       }
 
+      // uma mensagem de cada vez por conta: duas abas (ou pedidos em paralelo) não passam juntas pela cota
+      // nem gravam o documento uma por cima da outra
+      const trava = `criador:${user.id}`;
+      const { error: ocupado } = await admin.from('canal_eventos').insert({ id: trava });
+      if (ocupado) {
+        const { data: t } = await admin.from('canal_eventos').select('criado_em').eq('id', trava).maybeSingle();
+        // trava esquecida (a função caiu no meio): vale no máximo 4 minutos
+        if (t && Date.now() - new Date(t.criado_em).getTime() < 240e3) {
+          throw new UserError('Ainda estou respondendo a sua mensagem anterior (talvez em outra aba). Espere ela terminar e mande de novo.', 429);
+        }
+        await admin.from('canal_eventos').upsert({ id: trava, criado_em: new Date().toISOString() });
+      }
+      try {
       const s = await loadSession(user.id, assistantId);
       const before = JSON.stringify(s.config);
       const { reply, usage, usageMateriais, model } = await chat(s, text, { s, userId: user.id, touched: new Set(), maxTabelas: plan.tabelas, vendaInteligente: plan.vendaInteligente }, anexos);
@@ -2058,6 +2088,9 @@ Deno.serve(async (req) => {
         ops,
         plano: { ...payload, builderRestantes: Math.max(0, payload.builderRestantes - 1) },
       });
+      } finally {
+        await admin.from('canal_eventos').delete().eq('id', trava);
+      }
     }
 
     if (action === 'set_model') {
@@ -2279,12 +2312,19 @@ Deno.serve(async (req) => {
         : { data: [] };
       const criadas = (minhas ?? []).map((t) => t.id);
       // tabelas da conta que nenhum assistente consulta (importadas em Dados antes de criar o assistente) também passam a valer
-      const { data: todas } = await admin.from('tabelas').select('id').eq('owner_id', user.id);
+      // (menos as que parecem de uso interno: clientes, custos, fornecedores, equipe; o assistente leria isso para o cliente final)
+      const { data: todas } = await admin.from('tabelas').select('id, nome').eq('owner_id', user.id);
       const ids = (todas ?? []).map((t) => t.id);
       if (ids.length) {
-        const { data: ligadas } = await admin.from('assistente_tabelas').select('tabela_id').in('tabela_id', ids);
+        const INTERNA = /client|custo|fornecedor|funcion[aá]ri|sal[aá]ri|folha|despesa|contas? a (pagar|receber)|lucro|margem|cpf|cnpj|senha|rg\b|cadastro de pessoas|leads?\b|contatos?\b/i;
+        const [{ data: ligadas }, { data: colunas }] = await Promise.all([
+          admin.from('assistente_tabelas').select('tabela_id').in('tabela_id', ids),
+          admin.from('tabela_colunas').select('tabela_id, chave, rotulo').in('tabela_id', ids),
+        ]);
         const usadas = new Set((ligadas ?? []).map((l) => l.tabela_id));
-        for (const id of ids) if (!usadas.has(id) && !criadas.includes(id)) criadas.push(id);
+        const interna = (t: { id: string; nome: string | null }) =>
+          INTERNA.test(String(t.nome ?? '')) || (colunas ?? []).some((c) => c.tabela_id === t.id && /cpf|cnpj|senha|custo|sal[aá]rio|margem/i.test(`${c.chave} ${c.rotulo ?? ''}`));
+        for (const t of todas ?? []) if (!usadas.has(t.id) && !criadas.includes(t.id) && !interna(t)) criadas.push(t.id);
       }
       if (criadas.length) {
         await admin.from('assistente_tabelas').upsert(criadas.map((tabela_id) => ({ assistant_id: assistant.id, tabela_id })));

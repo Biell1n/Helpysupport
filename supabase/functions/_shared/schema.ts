@@ -338,6 +338,11 @@ const CORE_TAIL: Section[] = [
 const OPERACAO: Record<string, FieldDef[]> = {
   _comum: [
     {
+      // a pergunta que o cliente mais faz ("que horas abre?", "abre domingo?")
+      key: 'horario_funcionamento', label: 'Horário de funcionamento', type: 'textarea', importance: 'important',
+      hint: 'Dias e horários em que vocês abrem ou atendem (ex.: seg a sex 9h–18h, sáb 9h–13h, domingo fechado). Se feriado muda, diga como.',
+    },
+    {
       key: 'onde_encontrar', label: 'Onde as pessoas encontram vocês', type: 'textarea', importance: 'important',
       hint: 'Endereço, site, redes — o que existir. Se for só online, escreva isso.',
       depende: { campo: 'formato_atendimento', valores: ['Só presencial', 'Presencial e online'] },
