@@ -67,8 +67,18 @@ export async function baixarMidia(db: SupabaseClient, canal: Canal, m: Midia, ma
       return bytes ? { bytes, mime: String(mime_type ?? m.mime ?? res.headers.get('content-type') ?? '').split(';')[0].trim() } : null;
     }
     if (canal.tipo === 'instagram' && m.url && daMeta(m.url)) {
-      const res = await fetch(m.url, { redirect: 'follow', signal: AbortSignal.timeout(15000) });
-      if (!res.ok || !daMeta(res.url || m.url)) return null;
+      // segue os redirecionamentos um a um, conferindo cada destino antes de ir
+      let alvo = m.url;
+      let res: Response | null = null;
+      for (let i = 0; i < 4; i++) {
+        res = await fetch(alvo, { redirect: 'manual', signal: AbortSignal.timeout(15000) });
+        const prox = res.status >= 300 && res.status < 400 ? res.headers.get('location') : null;
+        if (!prox) break;
+        alvo = new URL(prox, alvo).toString();
+        if (!daMeta(alvo)) return null;
+        res = null;
+      }
+      if (!res || !res.ok) return null;
       const bytes = await lerAte(res, max);
       return bytes ? { bytes, mime: String(res.headers.get('content-type') ?? m.mime ?? '').split(';')[0].trim() } : null;
     }
