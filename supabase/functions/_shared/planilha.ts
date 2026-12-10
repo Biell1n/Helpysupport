@@ -8,7 +8,7 @@
 
 import { inicioDosDados, lerCsv } from './fontes.ts';
 
-export const LIMITE_LINHAS = 5000;
+export const LIMITE_LINHAS = 20000;
 
 export interface Coluna {
   chave: string;

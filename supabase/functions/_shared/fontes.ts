@@ -32,7 +32,7 @@ export interface ApiConfig {
 export type Linha = Record<string, string>;
 
 const LIMITE_BYTES = 3_000_000;
-const LIMITE_LINHAS = 5_000;
+const LIMITE_LINHAS = 20_000;
 
 /**
  * Todas as linhas das tabelas, em páginas de mil (o banco devolve no máximo mil
