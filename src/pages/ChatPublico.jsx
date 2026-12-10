@@ -429,7 +429,10 @@ export function Conversa({ token, assistantId, modoTeste = false, cabecalho = tr
         {info && !abrindo && (info.so_equipe ? (
           // o dono desligou o assistente no site: desde o começo fica claro quem atende
           <div className="msg msg-system">
-            <div className="msg-body">Agora quem te atende é a equipe{info.negocio ? ` de ${info.negocio}` : ''}. Escreva sua mensagem que alguém responde por aqui.</div>
+            <div className="msg-body">
+              Agora quem te atende é a equipe{info.negocio ? ` de ${info.negocio}` : ''}.{' '}
+              {user || modoTeste ? 'Escreva sua mensagem que alguém responde por aqui.' : 'Para falar com ela, entre com sua conta (leva poucos segundos) e escreva sua mensagem.'}
+            </div>
           </div>
         ) : (
           <div className="msg msg-bot">
