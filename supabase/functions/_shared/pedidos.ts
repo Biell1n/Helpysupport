@@ -19,7 +19,7 @@ import { linhasDasTabelas } from './fontes.ts';
 import { type Canal, enviarPeloCanal, noPrivadoDoDiscord } from './canais.ts';
 import { horarioPago, RESERVA_MIN } from './agenda.ts';
 import { type PlanId, TAXA_VENDAS } from './plans.ts';
-import { desteAmbiente } from './cobranca.ts';
+import { AMBIENTE, desteAmbiente } from './cobranca.ts';
 
 /** Taxa de vendas que se acumula sem o Helpy ter como cobrar (conta sem assinatura): acima disto o chat para de gerar link. */
 const TETO_TAXA_SEM_ASSINATURA = 20;
@@ -47,7 +47,7 @@ async function vendaTravadaSemAssinatura(db: SupabaseClient, ownerId: string): P
 export const LINK_DIAS = 3;
 /** Pedido anotado que a equipe não finalizou nem cancelou deixa de segurar o item depois disto. */
 export const RESERVA_ANOTADO_DIAS = 7;
-/** Pedidos anotados em aberto, num dia, vindos da mesma rede sem login (outras conversas). */
+/** Pedidos anotados em aberto, num dia, da mesma pessoa (conta) ou, sem login, da mesma rede. */
 const MAX_ANOTADOS_POR_REDE = 3;
 
 const reais = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -70,6 +70,8 @@ export async function contaDaLoja(db: SupabaseClient, ownerId: string, mesmoPaus
   const { data: rec } = await db.from('recebimentos').select('ambiente, ativo').eq('owner_id', ownerId).maybeSingle();
   // pausar as vendas não impede conferir um pagamento que já estava a caminho
   if (!rec || (!rec.ativo && !mesmoPausada)) return null;
+  // no Helpy de produção, conta de teste (sandbox) não vende nem confirma pagamento
+  if (AMBIENTE === 'producao' && rec.ambiente !== 'producao') return null;
   const { data: chave } = await db.rpc('helpy_recebimento_segredo', { p_conta: ownerId });
   return chave ? asaas(String(chave), rec.ambiente as Ambiente) : null;
 }
@@ -417,12 +419,15 @@ export async function anotarPedido(
   // pedido anotado separa o estoque: a mesma rede não segura a loja com pedidos em série
   if (!ctx.teste && ctx.conversationId) {
     const { data: conv } = await db.from('conversations').select('ip_hash, cliente_id').eq('id', ctx.conversationId).maybeSingle();
-    if (conv?.ip_hash && !conv.cliente_id) {
-      const { count } = await db.from('pedidos').select('id, conversations!inner(ip_hash)', { count: 'exact', head: true })
-        .eq('owner_id', ctx.ownerId).eq('status', 'anotado').neq('conversation_id', ctx.conversationId)
-        .eq('conversations.ip_hash', conv.ip_hash).gte('criado_em', new Date(Date.now() - 864e5).toISOString());
-      if ((count ?? 0) >= MAX_ANOTADOS_POR_REDE) {
-        return { erro: 'O pedido NÃO foi anotado: já há vários pedidos em aberto feitos desta mesma rede hoje. Peça para a pessoa entrar com a conta (o botão aparece no chat) ou ofereça chamar a equipe.' };
+    // pela conta (quem entrou) ou pela rede (quem não entrou), contando esta conversa também
+    const quem = conv?.cliente_id ? { col: 'conversations.cliente_id', v: conv.cliente_id } : conv?.ip_hash ? { col: 'conversations.ip_hash', v: conv.ip_hash } : null;
+    if (quem) {
+      const { count } = await db.from('pedidos').select('id, conversations!inner(ip_hash, cliente_id)', { count: 'exact', head: true })
+        .eq('owner_id', ctx.ownerId).eq('status', 'anotado')
+        .eq(quem.col, quem.v).gte('criado_em', new Date(Date.now() - 864e5).toISOString());
+      // pela rede o teto é maior: no celular, muita gente sai pelo mesmo IP da operadora
+      if ((count ?? 0) >= (conv?.cliente_id ? MAX_ANOTADOS_POR_REDE : MAX_ANOTADOS_POR_REDE * 2)) {
+        return { erro: 'O pedido NÃO foi anotado: esta pessoa já tem vários pedidos em aberto hoje. Ofereça juntar no pedido que já existe (cancele o antigo com cancelar_pedido e anote um só) ou chamar a equipe.' };
       }
     }
   }

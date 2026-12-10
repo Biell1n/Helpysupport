@@ -160,8 +160,12 @@ export function BuilderProvider({ assistantId = null, children }) {
     };
   }, []);
 
+  // o que a pessoa mexeu na ficha enquanto a IA respondia: a resposta traz o documento do servidor,
+  // e essas mudanças são refeitas por cima dele (antes eram apagadas)
+  const durante = useRef(null);
   const mutate = useCallback(
     (fn) => {
+      if (durante.current) durante.current.push(fn);
       const next = fn(clone(configRef.current));
       configRef.current = next;
       setConfig(next);
@@ -199,9 +203,13 @@ export function BuilderProvider({ assistantId = null, children }) {
       try {
         const anexos = await Promise.all(arquivos.map(prepararAnexo));
         await flush();
+        durante.current = [];
         const d = await chamar('assistant-builder-chat', { action: 'message', message: content, anexos, assistant_id: assistantId }, { signal: controle.signal });
         if (d?.cancelado) return;
+        const refazer = durante.current ?? [];
+        durante.current = null;
         absorb(d);
+        for (const fn of refazer) mutate(fn);
         const keys = (d.ops ?? []).map((o) => o.key);
         setFresh(keys);
         setTimeout(() => setFresh([]), 2600);
@@ -209,11 +217,12 @@ export function BuilderProvider({ assistantId = null, children }) {
       } catch (e) {
         if (!e.cancelado && !controle.signal.aborted) setMessages((p) => [...p, { role: 'system', content: e.message }]);
       } finally {
+        durante.current = null;
         if (emAndamento.current?.controle === controle) emAndamento.current = null;
         if (!controle.signal.aborted) setSending(false);
       }
     },
-    [sending, flush, absorb, assistantId],
+    [sending, flush, absorb, mutate, assistantId],
   );
 
   const escolherModelo = useCallback(
