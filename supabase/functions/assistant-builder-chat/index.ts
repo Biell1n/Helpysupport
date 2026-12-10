@@ -66,7 +66,7 @@ const MAX_MATERIAL = 400_000; // caracteres guardados por documento (~130 págin
 const MAX_MATERIAIS = 10;
 const MAX_MATERIAIS_TOTAL = 1_200_000; // caracteres somando todos os materiais do assistente
 const MAX_PAGINAS_PDF = 100;
-const PAGINAS_POR_PARTE = 10;
+const PAGINAS_POR_PARTE = 5;
 const MAX_LEITURA_CRIADOR = 300_000; // o que o criador lê de uma vez de um arquivo (o resto fica guardado e o assistente consulta)
 
 const token = () => crypto.randomUUID().replace(/-/g, '').slice(0, 16);
@@ -1585,7 +1585,7 @@ const PEDIDO_TRANSCRICAO =
 /** Uma transcrição (o arquivo todo ou uma faixa de páginas). Se o texto não couber numa resposta, pede a continuação. */
 async function transcrever(a: Anexo, usage: ReturnType<typeof emptyUsage>, faixa?: { de: number; ate: number; total: number }) {
   const pedido = faixa
-    ? `${PEDIDO_TRANSCRICAO} Transcreva SOMENTE as páginas ${faixa.de} a ${faixa.ate} (de ${faixa.total}); comece direto na página ${faixa.de} e pare no fim da página ${faixa.ate}.`
+    ? `${PEDIDO_TRANSCRICAO} Transcreva SOMENTE as páginas ${faixa.de} a ${faixa.ate} (de ${faixa.total}), todas até o fim; comece direto na página ${faixa.de}. Antes do conteúdo de cada página, escreva uma linha "=== Página N ===" (N = número da página no arquivo).`
     : PEDIDO_TRANSCRICAO;
   const doc = { ...(blocoDoAnexo(a) as Record<string, unknown>), cache_control: { type: 'ephemeral' } } as Anthropic.ContentBlockParam;
   const primeira: Anthropic.MessageParam = { role: 'user', content: [doc, { type: 'text', text: pedido }] };
@@ -1626,8 +1626,29 @@ async function virarMaterial(a: Anexo, usage: ReturnType<typeof emptyUsage>): Pr
       const faixas: { de: number; ate: number; total: number }[] = [];
       for (let de = 1; de <= paginas; de += PAGINAS_POR_PARTE) faixas.push({ de, ate: Math.min(paginas, de + PAGINAS_POR_PARTE - 1), total: paginas });
       const partes = await Promise.all(faixas.map((f) => transcrever(a, usage, f)));
+      // confere página por página: faixa que parou no meio é relida a partir da última página que começou
+      // (essa sai do texto, porque pode ter ficado pela metade)
+      const marca = (n: number) => new RegExp(`^=== Página ${n} ===`, 'm');
+      const refazer: { i: number; de: number; corte: number }[] = [];
+      faixas.forEach((f, i) => {
+        let ultima = f.de - 1;
+        for (let n = f.de; n <= f.ate; n++) if (marca(n).test(partes[i].texto)) ultima = n;
+        if (ultima >= f.ate) return;
+        // sem marca nenhuma mas com texto: ele não marcou as páginas; não dá para saber o que falta (não relê para não duplicar)
+        if (ultima < f.de && partes[i].texto.trim().length > 200) return;
+        const de = Math.max(f.de, ultima);
+        const corte = ultima >= f.de ? partes[i].texto.search(marca(ultima)) : 0;
+        refazer.push({ i, de, corte });
+      });
+      if (refazer.length) {
+        const novas = await Promise.all(refazer.map((r) => transcrever(a, usage, { de: r.de, ate: faixas[r.i].ate, total: paginas })));
+        refazer.forEach((r, k) => {
+          partes[r.i] = { texto: `${partes[r.i].texto.slice(0, r.corte).trimEnd()}\n\n${novas[k].texto.trim()}`, completo: novas[k].completo };
+        });
+      }
       texto = partes.map((p) => p.texto.trim()).join('\n\n');
-      completo = partes.every((p) => p.completo);
+      // depois da releitura, alguma página ainda faltando: o dono fica sabendo
+      completo = partes.every((p) => p.completo) && Array.from({ length: paginas }, (_, n) => n + 1).every((n) => marca(n).test(texto));
     } else {
       const r = await transcrever(a, usage);
       texto = r.texto;
