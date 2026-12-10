@@ -2522,9 +2522,9 @@ Deno.serve(async (req) => {
       const usage = emptyUsage();
       const res = await anthropic.messages.create({
         model: MODELS.builder,
-        max_tokens: 3000,
+        max_tokens: 6000,
         output_config: {
-          effort: 'low',
+          effort: 'medium',
           format: {
             type: 'json_schema',
             schema: {
@@ -2545,7 +2545,7 @@ Deno.serve(async (req) => {
             },
           },
         },
-        system: 'Você confere a montagem de um atendente virtual antes de ele ir ao ar. Compare o que o DONO disse na conversa com a FICHA gravada. Liste só informações concretas que o dono deu e que NÃO estão na ficha (nem nas tabelas citadas), e que um cliente perguntaria: preço, prazo, horário, regra, forma de pagamento, endereço, política, condição. Ignore o que foi dito e depois mudado ou desfeito pelo próprio dono, opiniões, perguntas, conversa sobre a montagem e dados que já estão na ficha com outras palavras. Em "disse": a informação, curta, como o dono disse. Em "onde": o campo da ficha onde ela deveria estar (nome simples). No máximo 8 itens. Se estiver tudo gravado, devolva a lista vazia.',
+        system: 'Você confere a montagem de um atendente virtual antes de ele ir ao ar. Compare o que o DONO disse na conversa com a FICHA gravada. Liste só informações concretas que o dono deu e que NÃO estão na ficha (nem nas tabelas citadas), e que um cliente perguntaria: preço, prazo, horário, regra, forma de pagamento, endereço, política, condição. Quando o dono falou do mesmo assunto mais de uma vez, vale só a ÚLTIMA versão (a mais abaixo na lista): compare essa com a ficha e nunca cite uma versão antiga. Ignore o que ele mesmo desfez, opiniões, perguntas, conversa sobre a montagem e dados que já estão na ficha com outras palavras. Em "disse": a informação, curta, como o dono disse. Em "onde": o campo da ficha onde ela deveria estar (nome simples). No máximo 8 itens. Se estiver tudo gravado, devolva a lista vazia.',
         messages: [{
           role: 'user',
           content: `FALAS DO DONO (em ordem):\n${falas.slice(-60).join('\n---\n').slice(-40000)}\n\nFICHA GRAVADA:\n${describeConfig(s.schema, s.config).slice(0, 60000)}${tabs?.length ? `\n\nTABELAS LIGADAS (com os itens, preços e estoque): ${tabs.map((t) => t.nome).join(', ')}` : ''}`,
