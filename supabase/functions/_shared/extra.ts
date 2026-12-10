@@ -146,6 +146,7 @@ export async function recadoPodeSeguir(
     if (!pode) pode = await usarExtra(db, p, 'atendimento');
   }
   if (pode) await db.from('conversations').update({ motivo: 'Recado devolvido ao assistente pela equipe.' }).eq('id', conversaId);
-  else await db.from('conversations').update({ status: 'waiting' }).eq('id', conversaId);
+  // sem como pagar: volta para a equipe como recado (com o motivo, senão a próxima mensagem passaria pela IA)
+  else await db.from('conversations').update({ status: 'waiting', motivo: MOTIVO_RECADO }).eq('id', conversaId);
   return pode;
 }

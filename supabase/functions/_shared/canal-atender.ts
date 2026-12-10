@@ -147,6 +147,7 @@ export async function atenderNoCanal(
       await db.from('conversations').delete().eq('id', nova.id);
       c = primeira as Conversa;
       recado = false; // quem abriu o primeiro já cuida do recado
+      foiParaEquipe = false; // e do aviso de "só a equipe"
     }
   } else if (c.status === 'closed') {
     const status = c.escalado_em ? 'waiting' : 'bot';
