@@ -21,7 +21,7 @@
 import { corsHeaders, json, UserError } from '../_shared/cors.ts';
 import { admin, profileOf, requireUser, userFrom, usoDoMes } from '../_shared/db.ts';
 import { logUsage } from '../_shared/ai.ts';
-import { alertar, type Assistant, janelaAlinhada, responder, semDadosDeCartao } from '../_shared/atendimento.ts';
+import { alertar, type Assistant, etapasDoAtendimento, janelaAlinhada, responder, semDadosDeCartao } from '../_shared/atendimento.ts';
 import { bloqueioAtivo, textoDoBloqueio } from '../_shared/bloqueios.ts';
 import { limitePorConversa, planOf, trialExpirado } from '../_shared/plans.ts';
 import { normalizeConfig, sugestoesIniciais, valueOf } from '../_shared/schema.ts';
@@ -148,9 +148,46 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   // WhatsApp, Instagram e Discord avisam neste mesmo endereço
   if (ehDoCanal(req)) return receberDoCanal(req);
-
+  const bruto = await req.text().catch(() => '');
+  // deno-lint-ignore no-explicit-any
+  let body: any = {};
   try {
-    const body = await req.json().catch(() => ({}));
+    body = JSON.parse(bruto || '{}');
+  } catch {
+    body = {};
+  }
+  // mensagem com "ao vivo": a tela recebe as etapas ("Vendo os horários…") enquanto ele trabalha e,
+  // no fim, a mesma resposta de sempre (uma linha JSON por evento)
+  if (body.ao_vivo === true && String(body.action ?? 'message') === 'message') {
+    const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
+    const w = writable.getWriter();
+    const enc = new TextEncoder();
+    const escrever = (o: unknown) => w.write(enc.encode(`${JSON.stringify(o)}\n`)).catch(() => {});
+    (async () => {
+      let ultima = '';
+      try {
+        await escrever({ etapa: 'Pensando…' });
+        const res = await etapasDoAtendimento.run((etapa) => {
+          if (etapa === ultima) return;
+          ultima = etapa;
+          escrever({ etapa });
+        }, () => tratar(req, body));
+        await escrever({ final: await res.json(), status: res.status });
+      } catch (e) {
+        console.error('[public-chat] ao vivo', e);
+        await escrever({ final: { error: 'Algo deu errado do nosso lado. Tente de novo em instantes.' }, status: 500 });
+      } finally {
+        await w.close().catch(() => {});
+      }
+    })();
+    return new Response(readable, { headers: { ...corsHeaders, 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store' } });
+  }
+  return await tratar(req, body);
+});
+
+// deno-lint-ignore no-explicit-any
+async function tratar(req: Request, body: any): Promise<Response> {
+  try {
     const action = String(body.action ?? 'message');
     const visitorId = String(body.visitor_id ?? '').slice(0, 64);
 
@@ -688,4 +725,4 @@ Deno.serve(async (req) => {
     console.error('[public-chat]', err);
     return json({ error: 'Algo deu errado do nosso lado. Tente de novo em instantes.' }, 500);
   }
-});
+}

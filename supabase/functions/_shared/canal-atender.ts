@@ -14,6 +14,7 @@ import { bloqueioAtivo } from './bloqueios.ts';
 import { limitePorConversa, planOf, trialExpirado } from './plans.ts';
 import { assistenteNoPlano, canalNoPlano } from './limites.ts';
 import { type Canal, enviarPeloCanal, noPrivadoDoDiscord, NOMES, perfilInstagram } from './canais.ts';
+import { imagensParaIa, type Midia } from './midia.ts';
 import { AVISO_DESLIGADO, avisarCotaDeAtendimentos, avisarCotaDeMensagens, MOTIVO_APRENDIZ, MOTIVO_DESLIGADO, MOTIVO_RECADO, recadoPodeSeguir, usarExtra } from './extra.ts';
 
 const PASSOU_PARA_EQUIPE =
@@ -47,6 +48,7 @@ export async function atenderNoCanal(
   canal: Canal,
   contato: { id: string; nome?: string | null; telefone?: string | null; rotulo?: string | null },
   texto: string,
+  midias?: Midia[],
 ): Promise<string | null> {
   texto = semDadosDeCartao(texto.trim().slice(0, 2000)); // cartão e CVV não ficam guardados nem vão para a IA
   if (!texto) return null;
@@ -156,7 +158,7 @@ export async function atenderNoCanal(
   }
 
   const { data: minha } = await db.from('conversation_messages')
-    .insert({ conversation_id: c.id, role: 'user', content: texto }).select('id, created_at').single();
+    .insert({ conversation_id: c.id, role: 'user', content: texto, ...(midias?.length ? { midias } : {}) }).select('id, created_at').single();
 
   if (recado) {
     await db.from('conversation_messages').insert({ conversation_id: c.id, role: 'system', content: RECADO });
@@ -252,6 +254,18 @@ export async function atenderNoCanal(
     delete cfg.fields.codigo_chamado;
     delete cfg.fields.nunca_chamar_humano;
   }
+  // as fotos que o cliente mandou desde a última resposta: a IA vê
+  let imagens: { media_type: string; data: string }[] = [];
+  {
+    const { data: ultResp } = await db.from('conversation_messages').select('created_at').eq('conversation_id', c.id)
+      .in('role', ['assistant', 'agent']).order('created_at', { ascending: false }).limit(1).maybeSingle();
+    let q = db.from('conversation_messages').select('midias').eq('conversation_id', c.id).eq('role', 'user').not('midias', 'is', null)
+      .order('created_at', { ascending: false }).limit(4);
+    if (ultResp?.created_at) q = q.gt('created_at', ultResp.created_at);
+    const { data: comMidia } = await q;
+    const fotos = (comMidia ?? []).flatMap((m) => (m.midias ?? []) as Midia[]).filter((m) => m.tipo === 'imagem').reverse();
+    if (fotos.length) imagens = await imagensParaIa(db, canal, fotos);
+  }
   const r = await responder({
     db,
     assistant: { ...(assistant as Assistant), config: cfg },
@@ -264,6 +278,7 @@ export async function atenderNoCanal(
     canal: { tipo: canal.tipo, contato: contato.id, nome: contato.nome ?? null },
     teste: false,
     sinais: {},
+    ...(imagens.length ? { imagens } : {}),
   }, (hist ?? []).reverse());
   await logUsage(db, canal.owner_id, canal.assistant_id, 'atendimento', r.model, r.usage);
   // a equipe assumiu (ou respondeu, até pelo app do Instagram) enquanto o assistente pensava: a resposta dele não sai

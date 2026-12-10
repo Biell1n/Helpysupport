@@ -33,6 +33,7 @@ import {
   type TipoCanal,
 } from './canais.ts';
 import { atenderNoCanal, paraOCanal } from './canal-atender.ts';
+import { type Midia, transcreverAudio } from './midia.ts';
 import { helpyNoTicket, type Interacao, interacaoDoTicket, type MensagemGateway, mensagemDoGateway, sondarTickets, ticketDo } from './discord-tickets.ts';
 import { ativarEGravar, guardarSegredo, registrarComandosHelpy, renovarTokenInstagram } from './canais.ts';
 import { alertar } from './atendimento.ts';
@@ -67,7 +68,7 @@ async function marcarErro(canal: Canal, e: unknown) {
 }
 
 /** Uma mensagem de um contato: atende e devolve pelo mesmo canal. */
-async function atender(canal: Canal, contato: { id: string; nome?: string | null; telefone?: string | null }, texto: string | null, mensagemId?: string) {
+async function atender(canal: Canal, contato: { id: string; nome?: string | null; telefone?: string | null }, texto: string | null, mensagemId?: string, midias?: Midia[]) {
   try {
     if (texto === null) {
       await enviarPeloCanal(admin, canal, contato.id, SO_TEXTO);
@@ -77,7 +78,7 @@ async function atender(canal: Canal, contato: { id: string; nome?: string | null
     if (!(canal.config as { sem_assistente?: boolean } | null)?.sem_assistente) {
       await mostrarDigitando(admin, canal, contato.id, mensagemId?.replace(/^(wa|ig):/, ''));
     }
-    const resposta = await atenderNoCanal(admin, canal, contato, texto);
+    const resposta = await atenderNoCanal(admin, canal, contato, texto, midias);
     if (resposta) await enviarPeloCanal(admin, canal, contato.id, resposta);
   } catch (e) {
     console.error('canal:', canal.tipo, e);
@@ -90,6 +91,8 @@ async function atender(canal: Canal, contato: { id: string; nome?: string | null
 // ------------------------------------------------------------
 type Recebida = {
   canal: Canal; id: string; contato: { id: string; nome?: string | null; telefone?: string | null }; texto: string | null;
+  /** fotos (a IA vê) e áudios (viram texto, se a transcrição estiver ligada) */
+  midias?: Midia[];
   /** Instagram: mensagem que a própria conta mandou (pelo Helpy ou por alguém no app) */
   eco?: boolean;
 };
@@ -98,7 +101,8 @@ type WaMsg = {
   id: string; from: string; type: string;
   text?: { body?: string }; button?: { text?: string };
   interactive?: { button_reply?: { title?: string }; list_reply?: { title?: string } };
-  image?: { caption?: string }; video?: { caption?: string }; document?: { caption?: string };
+  image?: { id?: string; mime_type?: string; caption?: string }; video?: { caption?: string }; document?: { caption?: string };
+  audio?: { id?: string; mime_type?: string }; voice?: { id?: string; mime_type?: string };
 };
 
 type StatusWa = { status?: string; errors?: { code?: number; title?: string }[] };
@@ -125,13 +129,13 @@ async function anotarEntrega(canal: Canal, statuses: StatusWa[]) {
 }
 
 /**
- * Foto, áudio, vídeo... viram uma linha na conversa: a equipe vê em Atendimentos que chegou
- * e o assistente responde sabendo que não enxerga o conteúdo (e fica quieto se a equipe está atendendo).
+ * Foto, áudio, vídeo... viram uma linha na conversa: a equipe vê em Atendimentos que chegou.
+ * A foto também vai para a IA ver na hora de responder; o áudio vira texto se a transcrição estiver ligada.
  */
 function anexo(tipo: string | undefined, app: string): string | null {
   const onde = `abra no ${app} para ver`;
   switch (tipo) {
-    case 'image': case 'animated_image': return `[Foto — ${onde}. O assistente não vê imagens.]`;
+    case 'image': case 'animated_image': return `[Foto — ${onde}]`;
     case 'sticker': return '[Figurinha]';
     case 'video': return `[Vídeo — ${onde}. O assistente não vê vídeos.]`;
     case 'audio': return `[Áudio — ${onde}. O assistente não ouve áudios.]`;
@@ -175,7 +179,10 @@ async function lerMeta(corpo: Record<string, unknown>): Promise<{ recebidas: Rec
           const doAnexo = anexo(m.type, 'WhatsApp');
           const texto = m.text?.body ?? m.button?.text ?? m.interactive?.button_reply?.title ?? m.interactive?.list_reply?.title
             ?? (doAnexo && legenda ? `${doAnexo}\n${legenda}` : doAnexo);
-          out.push({ canal, id: `wa:${m.id}`, contato: { id: m.from, nome: nomes.get(m.from) ?? null, telefone: m.from }, texto });
+          const midia: Midia | null = m.type === 'image' && m.image?.id ? { tipo: 'imagem', id: m.image.id, mime: m.image.mime_type }
+            : (m.type === 'audio' || m.type === 'voice') && (m.audio?.id || m.voice?.id) ? { tipo: 'audio', id: (m.audio ?? m.voice)!.id, mime: (m.audio ?? m.voice)!.mime_type }
+            : null;
+          out.push({ canal, id: `wa:${m.id}`, contato: { id: m.from, nome: nomes.get(m.from) ?? null, telefone: m.from }, texto, ...(midia ? { midias: [midia] } : {}) });
         }
       }
     }
@@ -186,7 +193,7 @@ async function lerMeta(corpo: Record<string, unknown>): Promise<{ recebidas: Rec
       if (!canal) continue;
       type IgEvento = {
         sender?: { id?: string }; recipient?: { id?: string };
-        message?: { mid?: string; text?: string; is_echo?: boolean; is_deleted?: boolean; is_unsupported?: boolean; attachments?: { type?: string }[] };
+        message?: { mid?: string; text?: string; is_echo?: boolean; is_deleted?: boolean; is_unsupported?: boolean; attachments?: { type?: string; payload?: { url?: string } }[] };
       };
       for (const ev of (e.messaging as IgEvento[] | undefined) ?? []) {
         const m = ev.message;
@@ -203,7 +210,16 @@ async function lerMeta(corpo: Record<string, unknown>): Promise<{ recebidas: Rec
           continue;
         }
         const anexos = tipos.map((t) => anexo(t, 'Instagram') ?? `[Anexo — abra no Instagram para ver.]`);
-        out.push({ canal, id: `ig:${m.mid}`, contato: { id: de }, texto: m.text || anexos.join('\n') || null });
+        const midias: Midia[] = (m.attachments ?? []).flatMap((a): Midia[] => {
+          const url = a?.payload?.url;
+          if (!url) return [];
+          if (a.type === 'image') return [{ tipo: 'imagem', url }];
+          if (a.type === 'audio') return [{ tipo: 'audio', url }];
+          return [];
+        });
+        // com texto e anexo juntos, o texto vai e o aviso do anexo também (a IA sabe que veio uma foto)
+        const textoIg = [m.text, ...(midias.length || !m.text ? anexos : [])].filter(Boolean).join('\n');
+        out.push({ canal, id: `ig:${m.mid}`, contato: { id: de }, texto: textoIg || null, ...(midias.length ? { midias } : {}) });
       }
     }
   }
@@ -314,12 +330,22 @@ async function meta(req: Request): Promise<Response> {
         await ecoDoInstagram(r);
         continue;
       }
+      // áudio: vira texto antes de tudo (a equipe também lê); sem transcrição, fica o aviso de sempre
+      for (const m of r.midias ?? []) {
+        if (m.tipo !== 'audio') continue;
+        const dito = await transcreverAudio(admin, r.canal, m);
+        if (dito) r.texto = `[Áudio do cliente, transcrito]: ${dito}`;
+      }
+      r.midias = (r.midias ?? []).filter((m) => m.tipo === 'imagem');
       const chave = `${r.canal.id}|${r.contato.id}`;
       const antes = juntas.get(chave);
       if (!antes) juntas.set(chave, { ...r });
-      else if (r.texto !== null) antes.texto = antes.texto === null ? r.texto : `${antes.texto}\n${r.texto}`;
+      else {
+        if (r.texto !== null) antes.texto = antes.texto === null ? r.texto : `${antes.texto}\n${r.texto}`;
+        antes.midias = [...(antes.midias ?? []), ...(r.midias ?? [])];
+      }
     }
-    for (const r of juntas.values()) await atender(r.canal, r.contato, r.texto, r.id);
+    for (const r of juntas.values()) await atender(r.canal, r.contato, r.texto, r.id, r.midias);
   })());
   return ok();
 }
