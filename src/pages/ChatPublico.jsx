@@ -426,13 +426,18 @@ export function Conversa({ token, assistantId, modoTeste = false, cabecalho = tr
             </div>
           </div>
         )}
-        {info && !abrindo && (
+        {info && !abrindo && (info.so_equipe ? (
+          // o dono desligou o assistente no site: desde o começo fica claro quem atende
+          <div className="msg msg-system">
+            <div className="msg-body">Agora quem te atende é a equipe{info.negocio ? ` de ${info.negocio}` : ''}. Escreva sua mensagem que alguém responde por aqui.</div>
+          </div>
+        ) : (
           <div className="msg msg-bot">
             <span className="msg-who">{nome}</span>
             <div className="msg-body">{info.saudacao || `Oi! Sou ${nome}${info.negocio ? `, do atendimento de ${info.negocio}` : ''}. Como posso ajudar?`}</div>
           </div>
-        )}
-        {mensagens.length === 0 && !pensando && !abrindo && !precisaEntrar && info?.sugestoes?.length > 0 && (
+        ))}
+        {mensagens.length === 0 && !pensando && !abrindo && !precisaEntrar && !info?.so_equipe && info?.sugestoes?.length > 0 && (
           <Sugestoes
             rotulo="Toque para perguntar"
             sugestoes={info.sugestoes.map((r, i) => ({ id: `${i}-${r}`, rotulo: r }))}
