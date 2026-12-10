@@ -36,14 +36,15 @@ const TESTES_POR_DIA = 40;
 const MSGS_TESTE_POR_DIA = 200;
 // e no mês: o teste não vira um atendimento de graça fora da cota
 const MSGS_TESTE_POR_MES = 1500;
-const RAJADA_ANONIMA = 30;
+// (no celular, muita gente sai pelo mesmo IP da operadora: os tetos por rede não podem barrar cliente de verdade)
+const RAJADA_ANONIMA = 50;
 // mensagens em 10 minutos somando todas as conversas abertas da mesma rede
 const MSGS_POR_REDE = 60;
 // mensagens num dia, da mesma rede, para a mesma empresa: quem abre conversa atrás
 // de conversa para gastar a cota para aqui (um cliente de verdade não chega perto)
-const MSGS_REDE_DIA = 80;
+const MSGS_REDE_DIA = 150;
 // conversas novas num dia, da mesma rede, para a mesma empresa
-const CONVERSAS_REDE_DIA = 5;
+const CONVERSAS_REDE_DIA = 10;
 const PEDE_LOGIN =
   'Para falar com a equipe, entre com sua conta tocando em "Entrar", aqui embaixo. Leva poucos segundos e a conversa continua de onde parou.';
 const MUITA_PROCURA =
@@ -543,7 +544,14 @@ Deno.serve(async (req) => {
     const { count: doVisitante } = await admin.from('conversation_messages').select('id', { count: 'exact', head: true })
       .eq('conversation_id', c.id).eq('role', 'user');
     if ((doVisitante ?? 0) > limitePorConversa(plan, profile)) {
-      if (!cliente && !teste) {
+      // no meio de uma compra (carrinho ou pedido em aberto) a conversa não fecha: a equipe termina com a pessoa
+      let comprando = Array.isArray(c.carrinho) && c.carrinho.length > 0;
+      if (!comprando && !cliente && !teste) {
+        const { count: abertos } = await admin.from('pedidos').select('id', { count: 'exact', head: true })
+          .eq('conversation_id', c.id).in('status', ['anotado', 'aguardando']);
+        comprando = (abertos ?? 0) > 0;
+      }
+      if (!cliente && !teste && !comprando) {
         // sem login a conversa longa termina aqui, em vez de virar chamado
         await admin.from('conversations').update({ status: 'closed', fechado_em: new Date().toISOString(), encerrado_por: 'assistente' }).eq('id', c.id);
         const fimTexto = `Nossa conversa chegou ao limite por aqui. ${PEDE_LOGIN}`;

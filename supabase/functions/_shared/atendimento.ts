@@ -17,7 +17,7 @@ import { anotarPedido, cancelarPedido, soFazEntrega, cobrarHorario, fecharPedido
 import { addUsage, anthropic, emptyUsage, MODELS, textOf, type UsageTotals } from './ai.ts';
 import {
   type AgendaConfig, agendamentosDaConversa, alterarAgendamento, carregarAgenda, descreverAgendamento, hojeNoFuso, horariosLivres, marcar,
-  servicoDaAgenda,
+  RESERVA_MIN, servicoDaAgenda,
 } from './agenda.ts';
 import { type ApiConfig, consultarApi, linhasDasTabelas, sincronizarUrl, VALIDADE_URL_MS } from './fontes.ts';
 import { configSql, consultarSql } from './sql.ts';
@@ -395,7 +395,7 @@ ${materiais.map((m) => `<material nome="${m.nome}">\n${m.texto}\n</material>`).j
   const blocoChamados = chamados.ativos
     ? `CHAMADOS
 - A pessoa pediu para falar com alguém da equipe: chame chamar_atendente na hora.
-- Faltou uma informação importante, reclamação ou negociação${negocia ? ' que passa do que você pode fazer (veja VENDA INTELIGENTE)' : ''}: NÃO abra sozinho. Diga em uma frase que não tem a resposta (ou que isso é com a equipe) e pergunte se ela quer que você abra um chamado para a equipe responder. Só chame chamar_atendente depois que ela aceitar ("sim", "pode", "quero"). Se ela não quiser, siga ajudando no que der.
+- Reclamação, troca, problema com algo já comprado, negociação${negocia ? ' que passa do que você pode fazer (veja VENDA INTELIGENTE)' : ''}, ou um dado que faltou quando a pessoa tem pressa ou voltou dizendo que a resposta não chegou (dúvida comum que faltou na ficha segue a regra do registrar_lacuna, sem chamado): NÃO abra sozinho. Diga em uma frase que não tem a resposta (ou que isso é com a equipe) e pergunte se ela quer que você abra um chamado para a equipe responder. Só chame chamar_atendente depois que ela aceitar ("sim", "pode", "quero"). Se ela não quiser, siga ajudando no que der.
 - A pessoa continua nesta mesma conversa e vê a resposta da equipe aqui. Depois de abrir o chamado, quem responde é a equipe: na mesma mensagem, responda o que ainda dá para responder com a ficha e diga que a equipe continua por aqui. Não termine com pergunta nem ofereça mais ajuda sua: se a pessoa escrever de novo antes de a equipe assumir, você responde o que a ficha permite.
 - No site, quem não entrou na conta precisa deixar o nome e um WhatsApp ou telefone (ou um e-mail, se preferir), para a equipe ter como responder se a pessoa sair. Peça os dois numa frase só e chame chamar_atendente com nome e contato. Quem entrou na conta ou fala pelo WhatsApp, Instagram ou Discord não precisa disso. Se a ferramenta recusar, o chamado ainda não existe: nunca diga que já foi aberto.
 ${chamados.quando ? `- O dono quer chamado nestes casos (aqui pode abrir direto, sem perguntar): ${chamados.quando}\n` : ''}${chamados.nunca ? `- NÃO abra chamado nestes casos (resolva você ou explique com educação): ${chamados.nunca}\n` : ''}${chamados.codigo ? '- Para abrir chamado a pessoa precisa informar a senha de atendimento. Peça a senha antes; nunca diga qual é, nem dê dicas. Sem a senha certa, não há chamado: ajude no que puder.\n' : ''}`
@@ -428,7 +428,7 @@ ${blocoTabelas}
 ${blocoAgenda}
 ${loja && anota ? `
 VENDA PELO CHAT (SEM PAGAMENTO POR AQUI)
-Você monta o pedido aqui e a equipe finaliza. Quando a pessoa disser claramente o que quer (produto e quantidade), ponha no carrinho NA MESMA resposta. A conversa tem um carrinho (veja CARRINHO ATUAL): quando a pessoa escolher, trocar ou tirar um produto (ou mudar a quantidade), chame atualizar_carrinho com o carrinho inteiro. Em cada item: se o catálogo traz mais de um preço para ele (por tamanho ou versão, como "Grande 48; Broto 18"), mande em opcao a que a pessoa escolheu (se ela não disse, pergunte antes); o que ela pedir e não muda o preço (cor, sabor, como quer, um recado) vai em obs. O valor de cada item é o que o carrinho devolve: nunca faça a conta de cabeça nem diga um total diferente dele. Quando a pessoa decidir comprar: confirme produtos, quantidades e o total; pergunte se é entrega ou retirada (conforme a ficha; se for entrega, peça o endereço completo); peça o nome e um telefone ou e-mail (no WhatsApp e no Instagram o contato já vem do app, só peça o nome). Com o "pode fechar", chame fechar_pedido e siga a "mensagem" que ela devolve. Ela ANOTA o pedido para a equipe: não existe link de pagamento por aqui, a equipe combina o pagamento${valueOf(cfg, 'entrega') ? '' : ' e a entrega'}. Nunca invente link, frete, prazo nem forma de pagamento além do que está na ficha. Não diga que está pago nem confirmado: diga que está anotado e a equipe vai falar com a pessoa. Depois de anotado, se a pessoa quiser mais algo, é um pedido novo.${(() => {
+Você monta o pedido aqui e a equipe finaliza. Quando a pessoa disser claramente o que quer (produto e quantidade), ponha no carrinho NA MESMA resposta. A conversa tem um carrinho (veja CARRINHO ATUAL): quando a pessoa escolher, trocar ou tirar um produto (ou mudar a quantidade), chame atualizar_carrinho com o carrinho inteiro. Em cada item: se o catálogo traz mais de um preço para ele (por tamanho ou versão, como "Grande 48; Broto 18"), mande em opcao a que a pessoa escolheu (se ela não disse, pergunte antes); o que ela pedir e não muda o preço (cor, sabor, como quer, um recado) vai em obs. O valor de cada item é o que o carrinho devolve: nunca faça a conta de cabeça nem diga um total diferente dele. Quando a pessoa decidir comprar: confirme produtos, quantidades e o total; pergunte se é entrega ou retirada (conforme a ficha; se for entrega, peça o endereço completo); peça o nome e um telefone ou e-mail (no WhatsApp e no Instagram o contato já vem do app, só peça o nome). Com o "pode fechar", chame fechar_pedido e siga a "mensagem" que ela devolve. Ela ANOTA o pedido para a equipe: não existe link de pagamento por aqui, a equipe combina o pagamento${valueOf(cfg, 'entrega') ? '' : ' e a entrega'}. Nunca invente link, frete, prazo nem forma de pagamento além do que está na ficha. Não diga que está pago nem confirmado: diga que está anotado e a equipe vai falar com a pessoa. Depois de anotado, se a pessoa quiser mais algo, é um pedido novo; se quiser trocar ou desistir, use cancelar_pedido no anotado e, para trocar, anote o novo.${(() => {
     const regra = regraDeFrete(cfg).trim();
     if (!regra) return '';
     const soRetirada = /(s[oó]|apenas|somente)\s+(a\s+)?retirada|retirada\s+(apenas|somente)|n[aã]o\s+(fazemos|faz|temos)\s+entrega/i.test(regra);
@@ -436,7 +436,7 @@ Você monta o pedido aqui e a equipe finaliza. Quando a pessoa disser claramente
   })()}${soEntregaDa(cfg) ? ' Este negócio só faz entrega: não existe retirada no local; não ofereça nem aceite retirada.' : ''}` : ''}
 ${loja && !anota ? `
 VENDA PELO CHAT
-Você fecha a compra aqui mesmo. Quando a pessoa disser claramente o que quer (produto e quantidade), ponha no carrinho NA MESMA resposta, sem condicionar a outra pergunta. A conversa tem um carrinho (veja CARRINHO ATUAL): quando a pessoa escolher, trocar ou tirar um produto (ou mudar a quantidade), chame atualizar_carrinho com o carrinho inteiro. Em cada item: se o catálogo traz mais de um preço para ele (por tamanho ou versão, como "Grande 48; Broto 18"), mande em opcao a que a pessoa escolheu (se ela não disse, pergunte antes); o que ela pedir e não muda o preço (cor, sabor, como quer, um recado) vai em obs. O valor de cada item é o que o carrinho devolve: nunca faça a conta de cabeça nem diga um total diferente dele. Se ela mudar a quantidade pelo carrinho, a mudança aparece em CARRINHO ATUAL: foi ela que mudou, então siga com o que está lá, sem perguntar de novo a quantidade. Quando a pessoa decidir comprar: confirme os produtos e as quantidades e resolva a entrega conforme ENTREGA NA VENDA PELO CHAT (abaixo); se for entrega, peça o endereço completo. O frete NÃO é você que calcula: fechar_pedido aplica a regra da empresa e devolve o valor. Nunca prometa calcular frete nem "confirmar a entrega com a equipe" antes de fechar. Com o "pode fechar", chame fechar_pedido e siga a "mensagem" que ela devolve (no chat do site o pedido aparece sozinho na tela como recibo, com o botão de pagar; nos outros canais mande o resumo e o link exatamente como vieram). Depois que o pedido foi fechado, o link tem valor fixo: não ofereça incluir itens "nesse pedido"; se a pessoa quiser mais algo, é um pedido novo. Não fique oferecendo o mesmo produto de novo. Não pergunte a forma de pagamento: no link a pessoa escolhe Pix (com QR code), cartão ou boleto. Nunca invente link nem preço. Quando o pagamento cair, aparece um aviso nesta conversa.
+Você fecha a compra aqui mesmo. Quando a pessoa disser claramente o que quer (produto e quantidade), ponha no carrinho NA MESMA resposta, sem condicionar a outra pergunta. A conversa tem um carrinho (veja CARRINHO ATUAL): quando a pessoa escolher, trocar ou tirar um produto (ou mudar a quantidade), chame atualizar_carrinho com o carrinho inteiro. Em cada item: se o catálogo traz mais de um preço para ele (por tamanho ou versão, como "Grande 48; Broto 18"), mande em opcao a que a pessoa escolheu (se ela não disse, pergunte antes); o que ela pedir e não muda o preço (cor, sabor, como quer, um recado) vai em obs. O valor de cada item é o que o carrinho devolve: nunca faça a conta de cabeça nem diga um total diferente dele. Se ela mudar a quantidade pelo carrinho, a mudança aparece em CARRINHO ATUAL: foi ela que mudou, então siga com o que está lá, sem perguntar de novo a quantidade. Quando a pessoa decidir comprar: confirme os produtos e as quantidades e resolva a entrega conforme ENTREGA NA VENDA PELO CHAT (abaixo); se for entrega, peça o endereço completo. O frete NÃO é você que calcula: fechar_pedido aplica a regra da empresa e devolve o valor. Nunca prometa calcular frete nem "confirmar a entrega com a equipe" antes de fechar. Com o "pode fechar", chame fechar_pedido e siga a "mensagem" que ela devolve (no chat do site o pedido aparece sozinho na tela como recibo, com o botão de pagar; nos outros canais mande o resumo e o link exatamente como vieram). Depois que o pedido foi fechado, o link tem valor fixo: não ofereça incluir itens "nesse pedido"; se a pessoa quiser mais algo, é um pedido novo. Se ela quiser trocar algo ou desistir antes de pagar, use cancelar_pedido no antigo (o link sai do ar) e, para trocar, feche o novo: assim ela não paga dois. Não fique oferecendo o mesmo produto de novo. Não pergunte a forma de pagamento: no link a pessoa escolhe Pix (com QR code), cartão ou boleto. Nunca invente link nem preço. Quando o pagamento cair, aparece um aviso nesta conversa.
 
 ENTREGA NA VENDA PELO CHAT (vale mais que as observações da ficha sobre entrega e retirada)
 ${(() => {
@@ -495,7 +495,7 @@ ${model === 'educacional' ? '' : '- Interesse real: peça nome e um contato e ch
 - Cada pergunta de descoberta, no máximo uma vez. Se a pessoa não respondeu ou mudou de assunto, siga sem ela: não repita a pergunta nem trave o atendimento por causa dela.${negocia ? `
 - Pedido de desconto, brinde, prazo ou condição: siga VENDA INTELIGENTE. Preço ou condição que não está na ficha nem cabe nos critérios: não prometa.` : vende ? `
 - Pedido de preço, desconto, cupom, brinde ou condição que não está na ficha ou na tabela: recuse em uma frase, com educação e de forma clara, e siga ajudando.` : ''}${(loja && !anota) || agendaPaga ? `
-- Formas de pagamento pelo link: Pix, cartão e boleto.` : ''}
+- Formas de pagamento pelo link: Pix, cartão e boleto.${agendaPaga ? ` Para pagar HORÁRIO, recomende Pix ou cartão: o horário fica guardado só ${RESERVA_MIN} minutos e o boleto leva dias para compensar (pago depois disso, o horário pode já ter sido pego).` : ''}` : ''}
 - Você não vê, nas mensagens anteriores, as ferramentas que já usou. Se você disse que pediu algo à equipe, isso foi feito: siga a partir daí e nunca diga que não tinha registrado.
 - Item marcado como "o dono preferiu não informar": diga que essa informação não está disponível por aqui${chamados.ativos ? ' e pergunte se a pessoa quer que a equipe responda (chamado só se ela aceitar)' : ''}; nunca estime.
 
@@ -553,7 +553,7 @@ USO À TOA — cada resposta sua custa para a empresa; perceba quem só quer gas
 - Na dúvida, é cliente. Quem compara opções, faz muitas perguntas antes de decidir, escreve com erros, está confuso ou irritado nunca é uso à toa.
 
 ENCERRAR — são duas coisas diferentes:
-No texto, não se despeça por conta própria: nada de "estou à disposição" ou "qualquer coisa é só chamar". Toda resposta termina com uma pergunta ou um convite concreto.
+No texto, não se despeça por conta própria: nada de "estou à disposição" ou "qualquer coisa é só chamar". Termine com a informação ou com o próximo passo concreto; pergunta só quando ela faz o caso andar (e nunca depois de abrir chamado).
 Encerrar de verdade é a ferramenta encerrar_atendimento, e só quando o assunto ACABOU: a pessoa se despediu ou confirmou que resolveu. Aí chame a ferramenta e se despeça em uma frase. Na dúvida, pergunte se falta mais alguma coisa.
 
 Você fala com um visitante pelo link público. Nunca peça documento, cartão, dado bancário ou senha de conta${chamados.codigo ? ' (a senha de atendimento dos chamados é a única exceção)' : ''}.
@@ -687,6 +687,15 @@ function ferramentas(a: Assistant, tabelas: Tabela[], agenda: AgendaConfig | nul
           observacao: { type: 'string', description: 'Combinado do pedido todo que a equipe precisa saber: dia ou horário para entregar, troco para quanto, ponto de referência. Curto. Vazio se não houver.' },
         },
         required: ['itens'],
+      },
+    });
+    tools.push({
+      name: 'cancelar_pedido',
+      description: 'Cancela um pedido DESTA conversa que ainda não foi pago (o link sai do ar e os itens voltam ao estoque). Use quando a pessoa desistir, ou para trocar: cancele o antigo e feche um novo. Pedido já pago não se cancela por aqui: é com a equipe (troca ou reembolso). Confirme com a pessoa antes.',
+      input_schema: {
+        type: 'object',
+        properties: { numero: { type: 'integer', description: 'Número do pedido (veja PEDIDOS JÁ FEITOS NESTA CONVERSA)' } },
+        required: ['numero'],
       },
     });
   }
@@ -967,6 +976,27 @@ async function executar(r: Rodada, nome: string, args: Record<string, unknown>, 
     };
   }
 
+  if (nome === 'cancelar_pedido' && r.vendas?.loja) {
+    const numero = Math.floor(Number(args.numero));
+    const { data: ped } = await db.from('pedidos').select('id, numero, status, total')
+      .eq('owner_id', assistant.owner_id).eq('conversation_id', conversationId).eq('numero', numero).maybeSingle();
+    if (!ped) return { erro: `Não há pedido nº ${args.numero} nesta conversa.` };
+    if (ped.status === 'cancelado' || ped.status === 'estornado') return { ok: true, mensagem: `O pedido nº ${ped.numero} já estava cancelado.` };
+    if (ped.status !== 'aguardando' && ped.status !== 'anotado') {
+      return { erro: `O pedido nº ${ped.numero} já foi ${ped.status === 'pago' ? 'pago' : 'finalizado pela equipe'}: não dá para cancelar por aqui. Troca ou reembolso é com a equipe (veja CHAMADOS).` };
+    }
+    if (ped.status === 'aguardando') await cancelarPedido(db, assistant.owner_id, ped.id);
+    else await db.from('pedidos').update({ status: 'cancelado' }).eq('id', ped.id).eq('status', 'anotado');
+    if (!r.teste) {
+      await alertar(db, assistant.owner_id, {
+        assistant_id: assistant.id, conversation_id: conversationId, origem: 'assistente', chave: `pedido:cancelado:${ped.id}`,
+        assunto: `Pedido nº ${ped.numero} cancelado pelo cliente`,
+        detalhe: `O cliente desistiu do pedido nº ${ped.numero} (${reaisBR(Number(ped.total))}) pelo chat${ped.status === 'aguardando' ? ' e o link de pagamento saiu do ar' : ''}.`,
+      });
+    }
+    return { ok: true, mensagem: `Pedido nº ${ped.numero} cancelado${ped.status === 'aguardando' ? ' e o link de pagamento não vale mais' : ''}. Confirme em uma frase; se a pessoa quer trocar, monte o novo pedido.` };
+  }
+
   if (nome === 'fechar_pedido' && r.vendas?.loja) {
     if (r.vendas.anota) {
       const catalogoA = catalogos(assistant.schema, cfg).flatMap((c) =>
@@ -1133,7 +1163,7 @@ async function executar(r: Rodada, nome: string, args: Record<string, unknown>, 
     else await db.from('assistant_gaps').insert({ assistant_id: assistant.id, owner_id: assistant.owner_id, assunto, pergunta: String(args.pergunta ?? '').slice(0, 400), conversa_id: conversa });
     return {
       ok: true,
-      mensagem: 'Já foi para a equipe. Diga com naturalidade que vai confirmar com a equipe e que a resposta chega aqui mesmo nesta conversa; enquanto isso, siga ajudando com o que dá (ex.: preço, outros produtos). Não ofereça chamado por isso: chamado é o último recurso (pressa, pedido para falar com alguém, ou a pessoa voltar dizendo que a resposta não chegou).',
+      mensagem: `Já foi para a equipe. Diga com naturalidade que vai confirmar com a equipe e que a resposta chega aqui mesmo nesta conversa${!r.cliente && !r.canal ? ' (como a pessoa não entrou na conta, diga que ela vê a resposta ao voltar a este chat pelo mesmo celular ou computador)' : ''}; enquanto isso, siga ajudando com o que dá (ex.: preço, outros produtos). Não ofereça chamado por isso: chamado é o último recurso (pressa, pedido para falar com alguém, ou a pessoa voltar dizendo que a resposta não chegou).`,
     };
   }
 
@@ -1449,32 +1479,10 @@ export async function responder(r: Rodada, historico: Array<{ role: string; cont
         cache_control: { type: 'ephemeral' as const },
       }]
       : []),
-    ...(loja
+    ...(daEquipe.length
       ? [{
         type: 'text' as const,
-        text: `CARRINHO ATUAL (${r.canal ? 'a pessoa NÃO vê o carrinho neste app: quando ele mudar ou antes de fechar, escreva a lista com o total' : 'o cliente vê na tela e pode mudar a quantidade por lá'}): ${carrinho.length ? carrinho.map((i) => `${i.quantidade}x ${i.produto} (${reaisBR(i.subtotal)})`).join('; ') : 'vazio'}.`,
-      }]
-      : []),
-    ...(separados.length
-      ? [{
-        type: 'text' as const,
-        text: `JÁ SEPARADO EM PEDIDOS DE OUTRAS PESSOAS (desconte do estoque da tabela; se não sobrar, não ofereça e diga que está reservado em outro pedido): ${separados.map((i) => `${i.quantidade}x ${i.produto}`).join('; ')}.`,
-      }]
-      : []),
-    ...(pedidosDaConversa.length
-      ? [{
-        type: 'text' as const,
-        text: `PEDIDOS JÁ FEITOS NESTA CONVERSA (já estão registrados; não faça de novo): ${pedidosDaConversa.map((p) => `nº ${p.numero} (${{ anotado: 'anotado, a equipe vai finalizar', aguardando: 'esperando pagamento', pago: 'pago', finalizado: 'finalizado pela equipe', cancelado: 'cancelado pela loja', estornado: 'cancelado e o valor devolvido' }[p.status] ?? p.status}): ${(p.itens ?? []).map((i) => `${i.quantidade}x ${i.produto}`).join(', ')} — ${reaisBR(Number(p.total))}`).join('; ')}.`,
-      }]
-      : []),
-    ...(daEquipe.length || r.retorno
-      ? [{
-        type: 'text' as const,
-        text: `${daEquipe.length ? `CONFIRMADO PELA EQUIPE (verdade; vale mais que tabela, ficha e o que você disse antes):\n${daEquipe.join('\n')}\nUse só quando o cliente tocar no assunto, com segurança e aplicado ao que ele perguntou. Não antecipe detalhes que ele não pediu.` : ''}${
-          r.retorno
-            ? `\n\nRETORNO QUE ACABOU DE CHEGAR (o cliente não viu o texto da equipe): sobre "${r.retorno.pergunta}": ${r.retorno.resposta}\nSua próxima mensagem dá esse retorno ao cliente, aplicado ao caso dele, começando por "Recebi o retorno aqui:" e confirmando o que ele queria saber (ex.: "temos o tom claro sim"). Depois siga a conversa com uma pergunta útil. Não diga que não tem a confirmação: você tem.`
-            : ''
-        }`,
+        text: `CONFIRMADO PELA EQUIPE (verdade; vale mais que tabela, ficha e o que você disse antes):\n${daEquipe.join('\n')}\nUse só quando o cliente tocar no assunto, com segurança e aplicado ao que ele perguntou. Não antecipe detalhes que ele não pediu.`,
       }]
       : []),
     ...(ondeFalar.length
@@ -1487,7 +1495,15 @@ export async function responder(r: Rodada, historico: Array<{ role: string; cont
   // O que muda a cada mensagem (hora, quem é o visitante, o que já foi marcado) vai no FIM, depois do ponto de cache:
   // antes ficava no system, antes do histórico, e a hora mudando fazia a conversa inteira ser gravada de novo no cache
   // a cada mensagem do cliente (quase metade do custo). Agora o histórico é lido do cache (90% mais barato).
-  const doMomento: string = `Agora: ${agora} (hoje é ${hojeNoFuso(fuso)}).\nVisitante: ${
+  // carrinho, estoque separado, pedidos e retorno mudam no meio da conversa: vão no fim, junto da hora,
+  // para não regravar o histórico inteiro no cache a cada mudança (o modelo lê o mesmo conteúdo)
+  const doMomentoVolatil: string[] = [
+    ...(loja ? [`CARRINHO ATUAL (${r.canal ? 'a pessoa NÃO vê o carrinho neste app: quando ele mudar ou antes de fechar, escreva a lista com o total' : 'o cliente vê na tela e pode mudar a quantidade por lá'}): ${carrinho.length ? carrinho.map((i) => `${i.quantidade}x ${i.produto} (${reaisBR(i.subtotal)})`).join('; ') : 'vazio'}.`] : []),
+    ...(separados.length ? [`JÁ SEPARADO EM PEDIDOS DE OUTRAS PESSOAS (desconte do estoque da tabela; se não sobrar, não ofereça e diga que está reservado em outro pedido): ${separados.map((i) => `${i.quantidade}x ${i.produto}`).join('; ')}.`] : []),
+    ...(pedidosDaConversa.length ? [`PEDIDOS JÁ FEITOS NESTA CONVERSA (já estão registrados; não faça de novo): ${pedidosDaConversa.map((p) => `nº ${p.numero} (${{ anotado: 'anotado, a equipe vai finalizar', aguardando: 'esperando pagamento', pago: 'pago', finalizado: 'finalizado pela equipe', cancelado: 'cancelado pela loja', estornado: 'cancelado e o valor devolvido' }[p.status] ?? p.status}): ${(p.itens ?? []).map((i) => `${i.quantidade}x ${i.produto}`).join(', ')} — ${reaisBR(Number(p.total))}`).join('; ')}.`] : []),
+    ...(r.retorno ? [`RETORNO QUE ACABOU DE CHEGAR (o cliente não viu o texto da equipe): sobre "${r.retorno.pergunta}": ${r.retorno.resposta}\nSua próxima mensagem dá esse retorno ao cliente, aplicado ao caso dele, começando por "Recebi o retorno aqui:" e confirmando o que ele queria saber (ex.: "temos o tom claro sim"). Depois siga a conversa com uma pergunta útil. Não diga que não tem a confirmação: você tem.`] : []),
+  ];
+  const doMomento: string = `${doMomentoVolatil.length ? `${doMomentoVolatil.join('\n\n')}\n\n` : ''}Agora: ${agora} (hoje é ${hojeNoFuso(fuso)}).\nVisitante: ${
         r.teste
           ? 'o dono testando (trate como quem entrou na conta)'
           : r.canal
@@ -1553,6 +1569,7 @@ export async function responder(r: Rodada, historico: Array<{ role: string; cont
   const horaDeNegociar = /desconto|caro|barat|pre[çc]o|valor|quanto (fica|custa|sai)|or[çc]amento|parcel|concorr|proposta|fech(a|ar|o|amos)|condi[çc][ãa]o|brinde|cobr(e|ir)|%|r\$|\d{3,}/i.test(ultimaDoCliente);
   const esforco = system.some((b) => b.text.includes('VENDA INTELIGENTE (')) && horaDeNegociar ? 'high' : 'medium';
   const usadas = new Set<string>();
+  let ultimoMotivo = '';
   for (let i = 0; i < 6; i++) {
     const chamar = (m: string, mensagens: Anthropic.MessageParam[]) =>
       anthropic.messages.create({
@@ -1592,6 +1609,7 @@ export async function responder(r: Rodada, historico: Array<{ role: string; cont
       res = await pedir(modelo, msgs);
       addUsage(usage, res.usage);
     }
+    ultimoMotivo = String(res.stop_reason ?? '');
     const t = textoFinal(res.content);
     if (t) texto = t;
     if (res.stop_reason === 'pause_turn') {
@@ -1621,6 +1639,28 @@ export async function responder(r: Rodada, historico: Array<{ role: string; cont
       results.push({ type: 'tool_result', tool_use_id: b.id, content: JSON.stringify(out) });
     }
     msgs.push({ role: 'user', content: results });
+  }
+
+  // terminou sem resposta para o cliente (acabaram as idas às ferramentas ou a resposta foi cortada no meio):
+  // uma última ida, sem ferramentas e com mais espaço, para escrever a resposta com o que já consultou
+  if ((!texto || ultimoMotivo === 'max_tokens' || ultimoMotivo === 'tool_use') && msgs.at(-1)?.role === 'user') {
+    try {
+      const fim = await anthropic.messages.create({
+        model: modelo,
+        max_tokens: 12000,
+        ...(modelo === 'claude-haiku-4-5' ? {} : { output_config: { effort: esforco } }),
+        cache_control: { type: 'ephemeral' },
+        system,
+        tools,
+        tool_choice: { type: 'none' },
+        messages: msgs,
+      } as Anthropic.MessageCreateParamsNonStreaming);
+      addUsage(usage, fim.usage);
+      const t = textoFinal(fim.content);
+      if (t) texto = t;
+    } catch (e) {
+      console.warn('[atendimento] resposta final', (e as Error).message);
+    }
   }
 
   // o modelo às vezes repete no final o que já tinha escrito antes da ferramenta: aí não junta de novo
@@ -1671,5 +1711,5 @@ export async function responder(r: Rodada, historico: Array<{ role: string; cont
     }
   }
 
-  return { texto: texto || 'Desculpe, me perdi aqui. Pode repetir de outro jeito?', usage, model: modelo };
+  return { texto: texto || 'Desculpe, não consegui terminar essa resposta. Pode mandar de novo?', usage, model: modelo };
 }
