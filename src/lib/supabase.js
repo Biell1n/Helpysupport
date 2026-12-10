@@ -42,3 +42,68 @@ export async function chamar(funcao, body, { signal } = {}) {
   if (data?.error) throw new Error(data.error);
   return data;
 }
+
+/**
+ * Como `chamar`, mas recebe as etapas enquanto a função trabalha ("Vendo os horários…")
+ * e devolve a mesma resposta no fim. Erro de rede vem sem `status` (quem chama confere se chegou).
+ */
+export async function chamarAoVivo(funcao, body, aoEtapa) {
+  const semRede = () => new Error('Sem conexão agora. Confira a internet e tente de novo.');
+  const { data: { session } = {} } = await supabase.auth.getSession();
+  let res;
+  try {
+    res = await fetch(`${url}/functions/v1/${funcao}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', apikey: anon, Authorization: `Bearer ${session?.access_token ?? anon}` },
+      body: JSON.stringify({ ...body, ao_vivo: true }),
+    });
+  } catch {
+    throw semRede();
+  }
+  if (!res.ok || !res.body) {
+    let msg = 'O atendimento não respondeu agora. Tente de novo em instantes.';
+    try {
+      const j = await res.json();
+      if (j?.error) msg = j.error;
+    } catch {
+      /* mantém a mensagem genérica */
+    }
+    const e = new Error(msg);
+    e.status = res.status;
+    throw e;
+  }
+  const leitor = res.body.getReader();
+  const dec = new TextDecoder();
+  let buf = '';
+  let fim = null;
+  try {
+    for (;;) {
+      const { done, value } = await leitor.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const linha = buf.slice(0, i).trim();
+        buf = buf.slice(i + 1);
+        if (!linha) continue;
+        let o;
+        try {
+          o = JSON.parse(linha);
+        } catch {
+          continue;
+        }
+        if (o.etapa) aoEtapa?.(o.etapa);
+        if (o.final) fim = o;
+      }
+    }
+  } catch {
+    throw semRede();
+  }
+  if (!fim) throw semRede();
+  if (fim.status >= 400 || fim.final?.error) {
+    const e = new Error(fim.final?.error || 'O atendimento não respondeu agora. Tente de novo em instantes.');
+    e.status = fim.status >= 400 ? fim.status : 500;
+    throw e;
+  }
+  return fim.final;
+}

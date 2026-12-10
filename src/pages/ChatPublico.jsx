@@ -8,7 +8,7 @@ import BolinhasPensando from '@/components/BolinhasPensando';
 import TextoQueChega from '@/components/TextoQueChega';
 import TextoFormatado from '@/components/TextoFormatado';
 import CarrinhoDoChat from '@/components/CarrinhoDoChat';
-import { chamar } from '@/lib/supabase';
+import { chamar, chamarAoVivo } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import { resolverDesafio } from '@/lib/prova';
 import { Marca } from '@/components/Logo';
@@ -65,6 +65,8 @@ export function Conversa({ token, assistantId, modoTeste = false, cabecalho = tr
   const [precisaEntrar, setPrecisaEntrar] = useState(false);
   const [estado, setEstado] = useState({ status: 'bot' });
   const [mensagens, setMensagens] = useState([]);
+  // o que o assistente está fazendo agora (vem ao vivo do servidor)
+  const [etapa, setEtapa] = useState(null);
   // quantas mensagens da pessoa a tela já mostra (para saber, depois de uma queda de internet, se a nova chegou)
   const minhasNaTela = useRef(0);
   minhasNaTela.current = mensagens.filter((m) => m.role === 'user').length;
@@ -247,7 +249,8 @@ export function Conversa({ token, assistantId, modoTeste = false, cabecalho = tr
       if (!conversa && prova.current) pedido.prova = await prova.current;
       let d;
       try {
-        d = await chamar('public-chat', pedido);
+        // ao vivo: enquanto ele trabalha, a tela mostra a etapa ("Vendo os horários…")
+        d = modoTeste ? await chamar('public-chat', pedido) : await chamarAoVivo('public-chat', pedido, setEtapa);
       } catch (e) {
         // prova velha (página aberta há horas): pega uma hora nova e refaz uma vez
         if (conversa || modoTeste || !/navegador/i.test(e.message)) throw e;
@@ -302,6 +305,7 @@ export function Conversa({ token, assistantId, modoTeste = false, cabecalho = tr
       if (typeof forcado !== 'string') setTexto(content);
     } finally {
       setPensando(false);
+      setEtapa(null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [texto, pensando, conversa]);
@@ -472,7 +476,10 @@ export function Conversa({ token, assistantId, modoTeste = false, cabecalho = tr
         {(pensando || esperando) && estado.status !== 'human' && (
           <div className="msg msg-bot">
             <span className="msg-who">{nome}</span>
-            <div className="msg-body pensando"><BolinhasPensando /></div>
+            <div className="msg-body pensando">
+              <BolinhasPensando />
+              {etapa && etapa !== 'Pensando…' && <span className="pensando-etapa">{etapa}</span>}
+            </div>
           </div>
         )}
 

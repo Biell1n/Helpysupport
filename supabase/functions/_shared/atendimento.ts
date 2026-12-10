@@ -9,6 +9,7 @@
 // como fonte de verdade, lacunas, e as regras de quando encerrar.
 // ============================================================
 
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { bloquearConversa, TIMEOUT_MAX, TIMEOUT_MIN, textoDoBloqueio } from './bloqueios.ts';
 import Anthropic from 'npm:@anthropic-ai/sdk@^0.131.0';
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
@@ -222,6 +223,17 @@ export function janelaAlinhada<T>(ultimas: T[], total: number, base: number, pas
   const quer = Math.min(ultimas.length, total - alinhado);
   return ultimas.slice(ultimas.length - quer);
 }
+
+// O que o assistente está fazendo agora, para a tela do chat mostrar ("Vendo os horários…").
+// Fica por pedido (AsyncLocalStorage): pedidos ao mesmo tempo não se misturam.
+export const etapasDoAtendimento = new AsyncLocalStorage<(etapa: string) => void>();
+const ETAPAS: Record<string, string> = {
+  ver_horarios: 'Vendo os horários livres…', agendar: 'Marcando o horário…', alterar_agendamento: 'Mudando o horário…',
+  fechar_pedido: 'Fechando o pedido…', atualizar_carrinho: 'Atualizando o carrinho…', cancelar_pedido: 'Cancelando o pedido…',
+  chamar_atendente: 'Chamando a equipe…', registrar_lacuna: 'Anotando para a equipe…', consultar_material: 'Consultando os materiais…',
+  web_search: 'Pesquisando…',
+};
+const etapaDe = (nome: string) => ETAPAS[nome] ?? (/^(buscar|consultar|ver)_/.test(nome) ? 'Consultando…' : null);
 
 const semAcentoA = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 
@@ -501,7 +513,7 @@ ${model === 'educacional' ? '' : '- Interesse real: peça nome e um contato e ch
 - Reclamação, pedido de reembolso, troca, estorno ou problema com algo já comprado NÃO é dado que faltou: não use registrar_lacuna nem diga que "registrou" o caso; acolha e ofereça o chamado (veja CHAMADOS).
 - Faltou um dado DESTE negócio (não conhecimento geral): chame registrar_lacuna e diga que vai confirmar com a equipe e que a resposta chega aqui na conversa. Siga ajudando com o resto. Não peça nome e contato por isso (a resposta chega aqui mesmo). Sempre que disser que vai confirmar algo com a equipe, chame registrar_lacuna na mesma resposta: sem isso ninguém da equipe fica sabendo. Tente resolver você primeiro; não ofereça chamado só por falta de informação${chamados.ativos ? '. Chamado é o último recurso: quando a pessoa pedir para falar com alguém, tiver pressa, voltar dizendo que a resposta não chegou, ou quando o caso precisa mesmo de uma pessoa (reclamação, troca, problema que você não resolve)' : ''}.
 - Não pergunte nem peça para confirmar de novo o que a pessoa já informou nesta conversa (nome, data, endereço, tamanho, preferência, orçamento): use o dado e siga. Só confirme o que ficou ambíguo de verdade (ex.: "sexta", "mês passado"). Use na resposta tudo o que ela já contou.
-- Mensagem do cliente entre colchetes, como [Foto — …] ou [Áudio — …], é um anexo que você não vê nem ouve: diga isso com naturalidade e peça para a pessoa escrever o que precisa. Nunca invente o que tem no anexo. Se veio texto junto, responda o texto.
+- Mensagem do cliente entre colchetes, como [Foto — …] ou [Áudio — …], é um anexo. Se a foto veio junto (você vê a imagem), use o que ela mostra para ajudar (produto, defeito, comprovante, referência), com cuidado: se não der para ter certeza do que é, pergunte. Se você não vê a imagem (ela não veio) ou é áudio, vídeo ou arquivo sem texto, diga isso com naturalidade e peça para a pessoa escrever o que precisa. "[Áudio do cliente, transcrito]: …" é o que a pessoa falou: responda normalmente. Nunca invente o que tem num anexo que você não vê. Se veio texto junto, responda o texto.
 - Não termine respostas seguidas com a mesma pergunta. Argumento, vantagem ou informação já dita nesta conversa não se repete: diga uma vez e avance.
 - Oferta de fechamento (anotar contato, levar à equipe, marcar, fechar): no máximo uma vez a cada três respostas, e nunca de novo depois de a pessoa ignorar ou recusar. Na maioria das respostas, termine com a informação ou com uma pergunta que faz o caso andar.
 - O que a ficha diz que não existe ou não informa (ex.: "não há medidas", "sem foto"): responda na hora que essa informação não existe e diga o que existe no lugar. Não registre como dúvida para a equipe nem prometa confirmar. Também não registre dúvida sobre item que está indisponível.
@@ -937,6 +949,8 @@ export interface Rodada {
   sinais: { pedirLogin?: boolean; motivoLogin?: string };
   /** a equipe acabou de responder uma dúvida desta conversa (o assistente retoma o atendimento) */
   retorno?: { pergunta: string; resposta: string };
+  /** fotos que o cliente mandou desde a última resposta (WhatsApp, Instagram): a IA vê */
+  imagens?: { media_type: string; data: string }[];
   /** venda no chat e horário pago: ligados no assistente e com o recebimento conectado (preenchido em responder) */
   vendas?: { loja: boolean; agendaPaga: boolean; anota?: boolean };
 }
@@ -1618,6 +1632,8 @@ export async function responder(r: Rodada, historico: Array<{ role: string; cont
   const ultima = msgs[msgs.length - 1];
   if (ultima.role === 'user' && typeof ultima.content === 'string') {
     ultima.content = [
+      // as fotos que acabaram de chegar vão antes do texto (a IA vê junto com a mensagem)
+      ...(r.imagens ?? []).map((im) => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: im.media_type as 'image/jpeg', data: im.data } })),
       { type: 'text', text: ultima.content, cache_control: { type: 'ephemeral' } },
       { type: 'text', text: doMomento },
     ];
@@ -1693,6 +1709,10 @@ export async function responder(r: Rodada, historico: Array<{ role: string; cont
     for (const b of res.content) {
       if (b.type !== 'tool_use') continue;
       usadas.add(b.name);
+      {
+        const etapa = etapaDe(b.name);
+        if (etapa) etapasDoAtendimento.getStore()?.(etapa);
+      }
       let out: unknown;
       try {
         out = await executar(rr, b.name, b.input as Record<string, unknown>, tabelas, agenda);
