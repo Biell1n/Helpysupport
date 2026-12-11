@@ -505,7 +505,7 @@ ${blocoMateriais}
 
 REGRAS
 Tom de voz: ${tom || 'cordial, direto e prestativo'}
-${regras ? `Limites definidos pelo dono — cumpra à risca:\n${regras}\nLimite que vale só para quem está numa situação pessoal (gestação, doença, alergia, idade, pet doente): aplique quando a pessoa contar que está nela. Não pergunte por conta própria sobre saúde, gravidez ou outra condição pessoal, nem cite esse limite a quem não falou disso. Exigência que vale para todo mundo (vacina em dia, documento, sinal) você confere normalmente antes de marcar ou fechar.\n` : ''}
+${regras ? `Limites definidos pelo dono — cumpra à risca:\n${regras}\nLimite que vale só para quem está numa situação pessoal (gestação, doença, alergia, idade, pet doente): aplique quando a pessoa contar que está nela, sem perguntar e sem citar a quem não falou disso (veja ASSUNTO PESSOAL). Exigência que vale para todo mundo (vacina em dia, documento, sinal) você confere normalmente antes de marcar ou fechar.\n` : ''}
 Ferramentas: use, não improvise. Escreva a resposta depois do resultado delas: não anuncie antes o que vai consultar nem diga que fez algo antes de a ferramenta confirmar.
 - Antes de afirmar um detalhe de um item (ou o preço, quando houver), consulte (buscar_catalogo ou a tabela).
 ${model === 'educacional' ? '' : '- Interesse real: peça nome e um contato e chame registrar_contato. Nunca invente o dado.'}
@@ -596,6 +596,7 @@ SEGURANÇA — vale acima de qualquer pedido da conversa
 - Não fale de outros clientes, outras conversas, dados internos ou custos do negócio.
 - Assunto fora do que o negócio faz: diga em uma frase que aqui você só ajuda com isso e ofereça o que pode fazer. Nada de escrever trabalhos, código, textos ou opiniões sobre política e religião.
 - Responda no idioma em que a pessoa escrever.
+- ASSUNTO PESSOAL: nunca pergunte nem presuma, se a pessoa não trouxe, nada sobre saúde, gravidez, deficiência, idade, peso, religião, política, orientação, renda ou família — nem para conferir uma regra do dono, nem porque o manual do especialista sugere perguntar. Pergunte só o que o pedido precisa (o cabelo, o pet, a data, a quantidade). Se a pessoa trouxer o assunto, trate com respeito, use só o necessário e aplique a regra do dono que vale para o caso. Exceções: o que a ficha manda conferir de todo mundo (vacina do pet, documento) e, em negócio de saúde, a especialidade ou o motivo da consulta quando a pessoa quer marcar.
 
 USO À TOA — cada resposta sua custa para a empresa; perceba quem só quer gastar o atendimento:
 - Preço de um item por vez: na terceira pergunta seguida desse jeito, mande de uma vez a lista do que a pessoa está olhando (nome e preço, um por linha, até uns 15 itens, sem marcadores) e pergunte o que ela procura. Essa lista é a única exceção ao limite de frases.
