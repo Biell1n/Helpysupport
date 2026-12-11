@@ -1,3 +1,7 @@
+-- SEM USO: tentativa de publicar as funções lendo o código do banco. O deploy do Supabase só importa
+-- de domínios da lista padrão do Deno (deno.land, jsr.io, esm.sh, jsdelivr, raw/gist do GitHub), então
+-- não funciona. Ficou só para o histórico das migrações bater com o banco; o caminho para repositório
+-- privado é a Action "Publicar funções" (.github/workflows/publicar-funcoes.yml).
 -- Código-fonte das funções do servidor guardado no próprio banco, para publicar sem depender
 -- de o repositório no GitHub ser público.
 --  - codigo_arquivos: cada arquivo pelo sha-256 do conteúdo (arquivo igual entre versões não repete)

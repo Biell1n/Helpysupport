@@ -1,0 +1,53 @@
+name: Publicar funções
+
+# Publica as funções do servidor no Supabase a cada push no main, com o Supabase CLI.
+# Não depende de o repositório ser público (o código vai direto daqui para o Supabase).
+#
+# Só publica quando o segredo SUPABASE_ACCESS_TOKEN existir no repositório
+# (GitHub → Settings → Secrets and variables → Actions). Sem ele, só avisa e não faz nada:
+# as funções continuam como estão no ar.
+# Depois de criar o segredo, rode uma vez à mão (Actions → Publicar funções → Run workflow).
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'supabase/functions/**'
+      - '.github/workflows/publicar-funcoes.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publicar-funcoes
+  cancel-in-progress: false
+
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      PROJETO: cdscurcwcyzeagincjdv
+    steps:
+      - name: Sem o segredo, não publica
+        if: env.SUPABASE_ACCESS_TOKEN == ''
+        run: echo "::notice::Segredo SUPABASE_ACCESS_TOKEN não configurado; nada foi publicado."
+      - uses: actions/checkout@v4
+        if: env.SUPABASE_ACCESS_TOKEN != ''
+      - uses: supabase/setup-cli@v1
+        if: env.SUPABASE_ACCESS_TOKEN != ''
+        with:
+          version: latest
+      - name: Publicar
+        if: env.SUPABASE_ACCESS_TOKEN != ''
+        run: |
+          set -e
+          # chamadas sem login (chat do site, webhooks do Asaas/Meta): sem conferência de JWT
+          for f in public-chat pagamentos; do
+            supabase functions deploy "$f" --project-ref "$PROJETO" --use-api --no-verify-jwt
+          done
+          # o resto exige o usuário logado
+          for f in canais conta assistant-builder-chat suporte dados-e-relatorios sql-server; do
+            supabase functions deploy "$f" --project-ref "$PROJETO" --use-api
+          done

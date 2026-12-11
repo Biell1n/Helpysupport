@@ -101,25 +101,24 @@ Notas de trabalho para quem continuar o desenvolvimento.
     pergunta a quem não falou disso; pedir nome e contato com todas as letras
     ao abrir chamado; não dizer a hora atual sem motivo; publicar com as duas
     leituras da IA em paralelo; "pendencias" do criador em 2 idas ao banco.
-- [x] Publicar sem depender do repositório público: ver "Como publicar as funções".
+- [~] Publicar sem depender do repositório público: Action pronta, falta o segredo (ver "Como publicar as funções").
 
 ## Como publicar as funções
 
-O código não é mais lido de raw.githubusercontent.com. A cada push no `main`, a Action
-`.github/workflows/enviar-codigo.yml` junta o código das funções
-(`scripts/codigo-das-funcoes.mjs`) e manda para a função `codigo`, que guarda no banco
-(`codigo_arquivos`, `codigo_versoes`). A Action se identifica pelo token OIDC do GitHub
-(repositório 1406457332, ramo main): não há chave guardada.
+Hoje: depois do merge, deploy pelo MCP do Supabase com um `index.ts` de uma linha que
+importa o código do commit do main em raw.githubusercontent.com (verify_jwt falso:
+public-chat e pagamentos; verdadeiro: as outras). O Supabase junta o código na hora do
+deploy (ESZip): a função no ar não depende mais do GitHub depois de publicada.
 
-Para publicar uma função depois do merge (e de a Action terminar):
-1. Bilhete de 10 minutos para a versão: `insert into codigo_entregas (sha) values ('<sha do main>') returning id;`
-2. Deploy (MCP do Supabase) com um `index.ts` de uma linha:
-   `import 'https://helpysupport.com/_codigo/<bilhete>/supabase/functions/<função>/index.ts';`
-   (o deploy do Supabase recusa importar de *.supabase.co; o site repassa `/_codigo` para a função `codigo`, ver `vercel.json`)
-   verify_jwt falso: public-chat, pagamentos, codigo. Verdadeiro: as outras.
-
-O Supabase junta o código na hora do deploy (ESZip), então a função no ar não depende
-mais do endereço depois de publicada: o repositório pode ficar privado sem quebrar nada.
+Repositório privado: o deploy do Supabase só importa de domínios da lista padrão do Deno
+(deno.land, jsr.io, esm.sh, cdn.jsdelivr.net, raw e gist do GitHub). Tentado e recusado:
+importar do próprio Supabase e do helpysupport.com. Então, com o repositório privado, o
+caminho é a Action `.github/workflows/publicar-funcoes.yml` (Supabase CLI, `--use-api`),
+que publica as 8 funções a cada push no main. Ela só age quando existir o segredo
+`SUPABASE_ACCESS_TOKEN` no GitHub (token criado em supabase.com → Account → Access
+Tokens); sem ele, não faz nada. Ordem segura: criar o segredo, rodar a Action uma vez à
+mão e conferir, e só então deixar o repositório privado. Nada no ar quebra ao ficar privado.
+As tabelas `codigo_*` e a função `codigo` (respondendo 410) sobraram da tentativa.
 
 ## Propostas (mudam o que o cliente vê; não foram feitas)
 
@@ -159,9 +158,9 @@ mais do endereço depois de publicada: o repositório pode ficar privado sem que
 
 - Esquema novo aplicado; as 41 tabelas e 11 funções SQL do Horizons
   foram movidas para o esquema `legado` (nada foi apagado).
-- As 9 funções deste repositório publicadas (public-chat, pagamentos,
+- As 8 funções deste repositório publicadas (public-chat, pagamentos,
   canais, conta, assistant-builder-chat, suporte, dados-e-relatorios,
-  sql-server, codigo). As 27 funções antigas do Horizons respondem 410 e ninguém
+  sql-server). A função `codigo` sobrou de uma tentativa e responde 410. As 27 funções antigas do Horizons respondem 410 e ninguém
   as chama; falta o dono apagar pelo painel (Edge Functions).
 - Falta o dono configurar: segredo `ANTHROPIC_API_KEY`, URLs de
   redirecionamento do Auth e, se quiser, o provedor Google.
