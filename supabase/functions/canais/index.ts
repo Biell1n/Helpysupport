@@ -42,6 +42,7 @@ import {
   urlAdicionarBot,
 } from '../_shared/canais.ts';
 import { gatewayLigado, sincronizarConversa } from '../_shared/discord-tickets.ts';
+import { vigiar } from '../_shared/vigia.ts';
 
 const TIPOS: TipoCanal[] = ['whatsapp', 'instagram', 'discord'];
 const UUID = /^[0-9a-f-]{36}$/i;
@@ -112,7 +113,7 @@ async function assinarAvisos(tipo: TipoCanal, token: string, wabaId: string): Pr
   }
 }
 
-Deno.serve(async (req) => {
+Deno.serve(vigiar('canais', async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   try {
     const user = await requireUser(req);
@@ -471,4 +472,4 @@ Deno.serve(async (req) => {
     console.error(e);
     return json({ error: 'Algo deu errado. Tente de novo.' }, 500);
   }
-});
+}));

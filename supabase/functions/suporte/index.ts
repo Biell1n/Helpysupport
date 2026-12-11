@@ -21,6 +21,7 @@ import { planOf } from '../_shared/plans.ts';
 import { addUsage, anthropic, emptyUsage, logUsage, MODELS, textOf } from '../_shared/ai.ts';
 import { ARTIGOS, buscarArtigos, CATEGORIAS } from '../_shared/ajuda.ts';
 import { gatewayLigado } from '../_shared/discord-tickets.ts';
+import { vigiar } from '../_shared/vigia.ts';
 
 type Nivel = 'ok' | 'atencao' | 'problema';
 interface Item {
@@ -262,7 +263,7 @@ async function comMensagens(ch: Record<string, unknown>, staff: boolean) {
 
 // ---------- servidor ----------
 
-Deno.serve(async (req) => {
+Deno.serve(vigiar('suporte', async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   try {
     const body = await req.json().catch(() => ({}));
@@ -456,4 +457,4 @@ Deno.serve(async (req) => {
     console.error('[suporte]', err);
     return json({ error: 'Algo deu errado do nosso lado. Tente de novo em instantes.' }, 500);
   }
-});
+}));

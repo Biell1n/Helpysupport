@@ -14,6 +14,7 @@ import { planOf, trialExpirado } from '../_shared/plans.ts';
 import { addUsage, anthropic, emptyUsage, logUsage, MODELS } from '../_shared/ai.ts';
 import { type ApiConfig, baixarCsv, consultarApi, sincronizarUrl } from '../_shared/fontes.ts';
 import { configSql, consultarSql } from '../_shared/sql.ts';
+import { vigiar } from '../_shared/vigia.ts';
 
 const VALIDADE_ASSUNTOS_MS = 6 * 60 * 60 * 1000;
 
@@ -101,7 +102,7 @@ async function agruparAssuntos(userId: string, dias: number): Promise<{ assuntos
   return { assuntos: assuntos.slice(0, 12), amostra: perguntas.length };
 }
 
-Deno.serve(async (req) => {
+Deno.serve(vigiar('dados-e-relatorios', async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
 
   try {
@@ -189,4 +190,4 @@ Deno.serve(async (req) => {
     console.error('[dados-e-relatorios]', err);
     return json({ error: 'Algo deu errado do nosso lado. Tente de novo em instantes.' }, 500);
   }
-});
+}));

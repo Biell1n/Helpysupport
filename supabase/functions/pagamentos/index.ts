@@ -26,6 +26,8 @@ import { type Ciclo, PAGOS, PLANS, type PlanId, type PlanoPago, precosVigentes, 
 import { type Ambiente, asaas, conferirConta, documentoValido, ErroAsaas, garantirWebhook, hojeBr, novoToken, pago, tokenAceito } from '../_shared/asaas.ts';
 import { AMBIENTE, contaHelpy, desteAmbiente, fecharUsoExtra, guardarFatura, MINIMO_FATURA } from '../_shared/cobranca.ts';
 import { baixarEstoqueDoPedido, contaDaLoja, devolverEstoqueDoPedido, estoqueFaltando, pagamentoDaLoja, tirarTaxa } from '../_shared/pedidos.ts';
+import { vigiar } from '../_shared/vigia.ts';
+import { avisoConfere, DEVOLVIDO, estornoTotal, idDoAviso, iguais, maisTarde, proximoVencimento } from '../_shared/cobranca-regras.ts';
 
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void } | undefined;
 const depois = (p: Promise<unknown>) => {
@@ -36,12 +38,6 @@ const depois = (p: Promise<unknown>) => {
 const FUNCAO = () => `${Deno.env.get('SUPABASE_URL')}/functions/v1/pagamentos`;
 const UUID = /^[0-9a-f-]{36}$/i;
 
-function iguais(a: string, b: string) {
-  if (!a || a.length !== b.length) return false;
-  let d = 0;
-  for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return d === 0;
-}
 
 /** Dono da conta ou funcionário (que só vê). */
 async function contaDe(userId: string) {
@@ -83,28 +79,6 @@ async function avisoDaLojaEmDia(c: ReturnType<typeof asaas>, conta: string, emai
     .catch((e) => console.warn('[asaas loja] recadastrar aviso', (e as Error).message));
 }
 
-/** Eventos do Asaas de dinheiro que voltou ao pagador (estorno ou contestação no cartão). */
-const DEVOLVIDO = ['PAYMENT_REFUNDED', 'PAYMENT_PARTIALLY_REFUNDED', 'PAYMENT_CHARGEBACK_REQUESTED'];
-
-/** Próximo vencimento: um ciclo (mês ou ano) depois do que acabou de ser pago. */
-function proximoVencimento(data: string, ciclo: string) {
-  if (ciclo !== 'anual') return maisUmMes(data);
-  const d = new Date(`${data}T12:00:00Z`);
-  d.setUTCFullYear(d.getUTCFullYear() + 1);
-  return d.toISOString().slice(0, 10);
-}
-
-/** Pagamento de uma cobrança antiga (aviso atrasado) não puxa o vencimento para trás. */
-function maisTarde(guardado: string | null | undefined, novo: string | null): string | null {
-  if (!novo) return guardado ?? null;
-  return guardado && guardado > novo ? guardado : novo;
-}
-
-function maisUmMes(data: string) {
-  const d = new Date(`${data}T12:00:00Z`);
-  d.setUTCMonth(d.getUTCMonth() + 1);
-  return d.toISOString().slice(0, 10);
-}
 
 /** Descrição da assinatura no Asaas (aparece na fatura do cliente). */
 const descricaoDaAssinatura = (plano: PlanoPago, ciclo: Ciclo, vagas: number) =>
@@ -147,7 +121,7 @@ async function avisoDoHelpy(evento: { event?: string; payment?: Record<string, u
     const { data: antes } = await admin.from('faturas').select('descricao').eq('id', String(pg.id)).eq('owner_id', dono).maybeSingle();
     if (antes) await guardarFatura(dono, pg, antes.descricao ?? undefined);
     // vagas pedidas e não pagas (ou devolvidas): voltam ao que eram antes
-    if (antes && /^\d+$/.test(vagasAntes ?? '') && (evento.event === 'PAYMENT_OVERDUE' || (DEVOLVIDO.includes(String(evento.event)) && evento.event !== 'PAYMENT_PARTIALLY_REFUNDED'))) {
+    if (antes && /^\d+$/.test(vagasAntes ?? '') && (evento.event === 'PAYMENT_OVERDUE' || estornoTotal(evento.event))) {
       // volta ao que era, sem nunca passar do que a conta tem agora (ela pode ter diminuído depois)
       const { data: agoraP } = await admin.from('profiles').select('funcionarios_extra').eq('id', dono).maybeSingle();
       await admin.from('profiles').update({ funcionarios_extra: Math.min(Number(vagasAntes), Number(agoraP?.funcionarios_extra ?? 0)) }).eq('id', dono);
@@ -306,8 +280,8 @@ async function dadosDaAssinatura(id: string): Promise<{ plano: PlanId | null; ci
  * ativa um plano ou dá fatura por paga com uma cobrança inventada.
  */
 async function conferirNoAsaas(evento: { event?: string; payment?: Record<string, unknown> }) {
-  const id = String(evento.payment?.id ?? '');
-  if (!/^[\w-]{3,64}$/.test(id)) return null;
+  const id = idDoAviso(evento);
+  if (!id) return null;
   let real: Record<string, unknown>;
   try {
     real = await contaHelpy().pedir<Record<string, unknown>>(`/payments/${encodeURIComponent(id)}`);
@@ -316,11 +290,7 @@ async function conferirNoAsaas(evento: { event?: string; payment?: Record<string
     if (evento.event === 'PAYMENT_DELETED') return null;
     throw e;
   }
-  if (!real || String(real.id ?? '') !== id) return null;
-  if (evento.event === 'PAYMENT_DELETED' && !real.deleted) return null;
-  // "pago" no aviso precisa estar pago no Asaas também (o pago() aceita pelo nome do evento)
-  if (['PAYMENT_CONFIRMED', 'PAYMENT_RECEIVED'].includes(String(evento.event)) && !pago(String(real.status), undefined)) return null;
-  return { event: evento.event, payment: real };
+  return avisoConfere(evento, real);
 }
 
 async function aviso(req: Request, url: URL): Promise<Response> {
@@ -356,7 +326,7 @@ async function aviso(req: Request, url: URL): Promise<Response> {
 }
 
 // ------------------------------------------------------------
-Deno.serve(async (req) => {
+Deno.serve(vigiar('pagamentos', async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   const url = new URL(req.url);
   if (url.searchParams.has('asaas')) {
@@ -829,4 +799,4 @@ Deno.serve(async (req) => {
     console.error(e);
     return json({ error: 'Algo deu errado. Tente de novo.' }, 500);
   }
-});
+}));

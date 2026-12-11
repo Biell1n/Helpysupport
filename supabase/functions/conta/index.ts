@@ -18,6 +18,7 @@ import { corsHeaders, json, UserError } from '../_shared/cors.ts';
 import { admin, avisarSaidaDaEquipe, profileOf, requireUser } from '../_shared/db.ts';
 import { planOf } from '../_shared/plans.ts';
 import { agendamentosDaConversa, alterarAgendamento, descreverAgendamento, horariosLivres, marcar, type AgendaConfig } from '../_shared/agenda.ts';
+import { vigiar } from '../_shared/vigia.ts';
 
 const CONVITE_RE = /^[A-Za-z0-9_-]{20,64}$/;
 
@@ -63,7 +64,7 @@ async function tipoDe(userId: string): Promise<string> {
   return data?.tipo ?? 'empresa';
 }
 
-Deno.serve(async (req) => {
+Deno.serve(vigiar('conta', async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   try {
     const body = await req.json().catch(() => ({}));
@@ -335,4 +336,4 @@ Deno.serve(async (req) => {
     console.error('[conta]', err);
     return json({ error: 'Algo deu errado do nosso lado. Tente de novo em instantes.' }, 500);
   }
-});
+}));
