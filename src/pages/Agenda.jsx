@@ -244,7 +244,7 @@ const SITUACAO = {
 const reaisBr = (v) => Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
 export default function Agenda() {
-  const { user, contaId, tipo } = useAuth();
+  const { contaId, tipo } = useAuth();
   const avisar = useToast();
   const [semana, setSemana] = useState(() => inicioDaSemana(agoraNoFuso(FUSO_PADRAO)));
   const [cfg, setCfg] = useState(null);
