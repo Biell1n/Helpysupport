@@ -114,7 +114,8 @@ O código não é mais lido de raw.githubusercontent.com. A cada push no `main`,
 Para publicar uma função depois do merge (e de a Action terminar):
 1. Bilhete de 10 minutos para a versão: `insert into codigo_entregas (sha) values ('<sha do main>') returning id;`
 2. Deploy (MCP do Supabase) com um `index.ts` de uma linha:
-   `import 'https://cdscurcwcyzeagincjdv.supabase.co/functions/v1/codigo/<bilhete>/supabase/functions/<função>/index.ts';`
+   `import 'https://helpysupport.com/_codigo/<bilhete>/supabase/functions/<função>/index.ts';`
+   (o deploy do Supabase recusa importar de *.supabase.co; o site repassa `/_codigo` para a função `codigo`, ver `vercel.json`)
    verify_jwt falso: public-chat, pagamentos, codigo. Verdadeiro: as outras.
 
 O Supabase junta o código na hora do deploy (ESZip), então a função no ar não depende

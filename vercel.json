@@ -5,6 +5,10 @@
       "destination": "https://cdscurcwcyzeagincjdv.supabase.co/functions/v1/public-chat?canal=meta"
     },
     {
+      "source": "/_codigo/:caminho*",
+      "destination": "https://cdscurcwcyzeagincjdv.supabase.co/functions/v1/codigo/:caminho*"
+    },
+    {
       "source": "/favicon.ico",
       "destination": "/favicon.svg"
     },

@@ -6,7 +6,8 @@
 //                                         relativos (../_shared/db.ts) caem no mesmo bilhete
 //
 // O deploy de uma função passa a ser um index.ts com uma linha:
-//   import 'https://<projeto>.supabase.co/functions/v1/codigo/<bilhete>/supabase/functions/<função>/index.ts';
+//   import 'https://helpysupport.com/_codigo/<bilhete>/supabase/functions/<função>/index.ts';
+// (o deploy do Supabase não importa do próprio *.supabase.co: o site repassa /_codigo para cá, ver vercel.json)
 // O Supabase junta tudo na hora do deploy, então o bilhete vencido depois não atrapalha a função no ar.
 import { createRemoteJWKSet, jwtVerify } from 'npm:jose@5.9.6';
 import { admin } from '../_shared/db.ts';
