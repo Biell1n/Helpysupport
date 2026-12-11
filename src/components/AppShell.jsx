@@ -306,7 +306,7 @@ export default function AppShell() {
           {NAV.filter((n) => n.tipos.includes(tipo) && !n.fora && usa(n.to)).map(({ to, label, icon: Icon, end, contador, grupo }, i, lista) => (
             <Fragment key={to + label}>
               {grupo && grupo !== lista[i - 1]?.grupo && tipo === 'empresa' && <span className="side-grupo" aria-hidden="true">{grupo}</span>}
-              <NavLink to={to} end={end} aria-label={label} className={({ isActive }) => `side-link${isActive ? ' active' : ''}`}>
+              <NavLink to={to} end={end} aria-label={contador && uso?.[contador] > 0 ? `${label}, ${uso[contador]} abertos` : label} className={({ isActive }) => `side-link${isActive ? ' active' : ''}`}>
                 <Icon aria-hidden="true" />
                 <span className="side-label">{label}</span>
                 {contador && uso?.[contador] > 0 && <span className="side-count">{uso[contador]}</span>}

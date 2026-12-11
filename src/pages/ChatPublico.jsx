@@ -509,7 +509,7 @@ export function Conversa({ token, assistantId, modoTeste = false, cabecalho = tr
               ariaLabel="Nota de 1 a 5"
               labels={['Ruim', 'Fraco', 'Ok', 'Bom', 'Ótimo']}
             />
-            <textarea className="textarea" rows={2} placeholder="Quer contar algo? (opcional)" value={comentario} onChange={(e) => setComentario(e.target.value)} />
+            <textarea className="textarea" aria-label="Comentário sobre o atendimento (opcional)" rows={2} placeholder="Quer contar algo? (opcional)" value={comentario} onChange={(e) => setComentario(e.target.value)} />
             <div className="row row-wrap">
               <button type="button" className="btn btn-primary" disabled={!nota} onClick={avaliar}>Enviar avaliação</button>
               <button type="button" className="btn btn-ghost" onClick={reabrir}>Ainda preciso de ajuda</button>

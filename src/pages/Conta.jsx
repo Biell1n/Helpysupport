@@ -163,7 +163,7 @@ export default function Conta() {
           <p className="muted" style={{ fontSize: 14 }}>Mandamos o link para <b>{emailEnviado}</b>. Abra o e-mail e confirme para concluir a troca.</p>
         ) : (
           <div className="row row-wrap">
-            <input className="input" type="email" autoComplete="email" placeholder="novo@email.com" style={{ flex: 1, minWidth: 220 }} value={novoEmail} onChange={(e) => setNovoEmail(e.target.value)} />
+            <input className="input" type="email" aria-label="Novo e-mail" autoComplete="email" placeholder="novo@email.com" style={{ flex: 1, minWidth: 220 }} value={novoEmail} onChange={(e) => setNovoEmail(e.target.value)} />
             <button className="btn btn-ghost" disabled={!novoEmail.trim()}>Trocar e-mail</button>
           </div>
         )}

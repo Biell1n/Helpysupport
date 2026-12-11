@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import { useFocoPreso } from '@/lib/foco';
 import { createPortal } from 'react-dom';
 import { ChevronDown, Clock, Play, Smartphone, UserRound, X } from 'lucide-react';
 
@@ -238,12 +239,8 @@ export function VideoTutorial({ tipo, depois = false }) {
   const src = depois ? g?.videoDepois : g?.video;
   const duracao = depois ? g?.duracaoDepois : g?.duracaoVideo;
   const [video, setVideo] = useState(false);
-  useEffect(() => {
-    if (!video) return undefined;
-    const esc = (e) => e.key === 'Escape' && setVideo(false);
-    window.addEventListener('keydown', esc);
-    return () => window.removeEventListener('keydown', esc);
-  }, [video]);
+  // o foco entra no vídeo, o Tab fica nele, o Esc fecha e o foco volta para o botão
+  const caixa = useFocoPreso(video, () => setVideo(false));
   if (!src) return null;
   return (
     <>
@@ -253,7 +250,7 @@ export function VideoTutorial({ tipo, depois = false }) {
       </button>
       {video && createPortal(
         <div className="video-grande" role="dialog" aria-modal="true" aria-label="Vídeo do passo a passo" onMouseDown={(e) => e.target === e.currentTarget && setVideo(false)}>
-          <div className="video-grande-caixa">
+          <div className="video-grande-caixa" ref={caixa} tabIndex={-1}>
             <button type="button" className="video-grande-x" aria-label="Fechar o vídeo" onClick={() => setVideo(false)}><X size={20} /></button>
             <video src={src} poster={src.replace('.mp4', '.jpg')} controls autoPlay playsInline />
           </div>
