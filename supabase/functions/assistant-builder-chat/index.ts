@@ -208,18 +208,20 @@ const PENDENTE = /(a|precisa[m]? ser|serão|ser[aã]o|ainda n[aã]o)\s+(confirma
  */
 async function pendenciasDasTabelas(s: Session): Promise<{ nota: string; produtos: string[] }[]> {
   const ids = new Set((s.meta.tabelas_criadas ?? []).filter((x) => typeof x === 'string'));
-  if (s.assistant_id) {
-    const { data } = await admin.from('assistente_tabelas').select('tabela_id').eq('assistant_id', s.assistant_id);
-    for (const t of data ?? []) ids.add(t.tabela_id);
-  }
-  if (!ids.size) return [];
+  // as ligadas ao assistente e as tabelas da conta saem juntas (antes eram duas idas ao banco em fila)
+  const [ligadas, daConta] = await Promise.all([
+    s.assistant_id ? admin.from('assistente_tabelas').select('tabela_id').eq('assistant_id', s.assistant_id) : Promise.resolve({ data: [] as { tabela_id: string }[] }),
+    admin.from('tabelas').select('id').eq('owner_id', s.owner_id),
+  ]);
+  for (const t of ligadas.data ?? []) ids.add(t.tabela_id);
   // só as desta conta: a lista mora na sessão, que o navegador consegue editar
-  const { data: minhas } = await admin.from('tabelas').select('id').eq('owner_id', s.owner_id).in('id', [...ids]);
-  ids.clear();
-  for (const t of minhas ?? []) ids.add(t.id);
+  const minhas = new Set((daConta.data ?? []).map((t) => t.id));
+  for (const id of [...ids]) if (!minhas.has(id)) ids.delete(id);
   if (!ids.size) return [];
-  const { data: cols } = await admin.from('tabela_colunas').select('tabela_id, chave, ordem').in('tabela_id', [...ids]);
-  const { data: linhas } = await admin.from('tabela_linhas').select('tabela_id, dados').in('tabela_id', [...ids]).limit(1000);
+  const [{ data: cols }, { data: linhas }] = await Promise.all([
+    admin.from('tabela_colunas').select('tabela_id, chave, ordem').in('tabela_id', [...ids]),
+    admin.from('tabela_linhas').select('tabela_id, dados').in('tabela_id', [...ids]).limit(1000),
+  ]);
   const nomeDe = (tid: string, dados: Record<string, string>) => {
     const ord = (cols ?? []).filter((c) => c.tabela_id === tid).sort((a, b) => a.ordem - b.ordem);
     // o nome do produto costuma ser a primeira coluna de texto que não é código
@@ -2665,24 +2667,25 @@ Deno.serve(vigiar('assistant-builder-chat', async (req) => {
       const { plan, payload } = await planInfo(user.id);
       if (payload.expirado) throw new UserError('Seu teste grátis terminou. Escolha um plano para publicar.', 402);
 
-      // o assistente leva a memória da montagem: o que o dono quer e a conversa
-      try {
-        s.meta.briefing = await resumirIntencao(s);
-      } catch (e) {
-        console.error('[briefing]', (e as Error).message);
-      }
+      // o assistente leva a memória da montagem (o que o dono quer e a conversa) e o manual do
+      // especialista do ramo (escrito uma vez; de novo só se mudar o ramo ou o tipo de negócio).
+      // As duas leituras não dependem uma da outra: saem juntas.
+      const inicioPublicar = Date.now();
+      const base = { business_model: s.meta.business_model, business_type: s.meta.ramo };
+      const meta = s.meta as Record<string, unknown>;
+      const precisaDossie = !meta.dossie || meta.dossie_chave !== chaveDoDossie(base);
+      const [briefing, dossie] = await Promise.allSettled([
+        resumirIntencao(s),
+        precisaDossie ? escreverDossie({ ...base, owner_id: user.id, id: assistantId, schema: s.schema, config: s.config }) : Promise.resolve(null),
+      ]);
+      if (briefing.status === 'fulfilled') s.meta.briefing = briefing.value;
+      else console.error('[briefing]', (briefing.reason as Error)?.message);
+      if (dossie.status === 'fulfilled' && dossie.value !== null) {
+        meta.dossie = dossie.value;
+        meta.dossie_chave = chaveDoDossie(base);
+      } else if (dossie.status === 'rejected') console.error('[dossie]', (dossie.reason as Error)?.message);
+      console.log('[tempo]', JSON.stringify({ funcao: 'publicar', leituras: Date.now() - inicioPublicar, dossie: precisaDossie }));
       s.meta.conversa = conversaDe(s.messages).slice(-80);
-      // manual do especialista do ramo: escrito uma vez (de novo só se mudar o ramo ou o tipo de negócio)
-      try {
-        const base = { business_model: s.meta.business_model, business_type: s.meta.ramo };
-        const meta = s.meta as Record<string, unknown>;
-        if (!meta.dossie || meta.dossie_chave !== chaveDoDossie(base)) {
-          meta.dossie = await escreverDossie({ ...base, owner_id: user.id, id: assistantId, schema: s.schema, config: s.config });
-          meta.dossie_chave = chaveDoDossie(base);
-        }
-      } catch (e) {
-        console.error('[dossie]', (e as Error).message);
-      }
 
       // quis o link de pagamento e a Carteira não está ativa: a escolha fica guardada, o assistente anota
       // o pedido enquanto isso (atendimento.ts) e a tela diz o que falta
