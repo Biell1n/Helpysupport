@@ -777,7 +777,13 @@ const TOOLS: Anthropic.Beta.BetaTool[] = [
 
 const HORA_OK = /^([01]?\d|2[0-3]):[0-5]\d$/;
 
-type Ctx = { s: Session; userId: string; touched: Set<string>; maxTabelas: number; vendaInteligente?: boolean; sinal?: AbortSignal };
+type Ctx = { s: Session; userId: string; touched: Set<string>; maxTabelas: number; vendaInteligente?: boolean; sinal?: AbortSignal; tempos?: Tempos };
+
+/** Tempo (ms) gasto em cada etapa de uma mensagem do criador: vai para o log, para achar o que demora. */
+type Tempos = Record<string, number>;
+const somarTempo = (t: Tempos | undefined, etapa: string, desde: number) => {
+  if (t) t[etapa] = (t[etapa] ?? 0) + (Date.now() - desde);
+};
 
 async function runTool(ctx: Ctx, name: string, input: Record<string, unknown>): Promise<Record<string, unknown>> {
   const { s, touched } = ctx;
@@ -1645,10 +1651,26 @@ async function transcrever(a: Anexo, usage: ReturnType<typeof emptyUsage>, faixa
  * PDF grande é lido em faixas de páginas ao mesmo tempo, para caber no tempo da resposta.
  * `completo` é falso se algo ficou de fora.
  */
-async function virarMaterial(a: Anexo, usage: ReturnType<typeof emptyUsage>): Promise<Material & { completo: boolean }> {
+/** Impressão digital do arquivo (sha-256 em hexadecimal): o mesmo arquivo dá sempre o mesmo valor. */
+async function hashDoArquivo(b64: string): Promise<string> {
+  const bin = atob(b64.replace(/^data:[^,]*,/, ''));
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function virarMaterial(a: Anexo, usage: ReturnType<typeof emptyUsage>, dono?: string): Promise<Material & { completo: boolean }> {
   let texto = '';
   let completo = true;
-  if (a.tipo.startsWith('text/')) {
+  // o mesmo PDF ou imagem que esta conta já mandou: reaproveita a transcrição (o texto é o mesmo)
+  const hash = !a.tipo.startsWith('text/') && dono ? await hashDoArquivo(a.dados).catch(() => null) : null;
+  const guardada = hash
+    ? (await admin.from('transcricoes').select('texto').eq('owner_id', dono!).eq('hash', hash).maybeSingle()).data
+    : null;
+  if (guardada?.texto) {
+    texto = guardada.texto;
+    await admin.from('transcricoes').update({ usado_em: new Date().toISOString() }).eq('owner_id', dono!).eq('hash', hash!);
+  } else if (a.tipo.startsWith('text/')) {
     texto = textoDoAnexo(a);
   } else {
     if (a.tipo === 'application/pdf') {
@@ -1700,6 +1722,11 @@ async function virarMaterial(a: Anexo, usage: ReturnType<typeof emptyUsage>): Pr
       const r = await transcrever(a, usage);
       texto = r.texto;
       completo = r.completo;
+    }
+    // só a leitura completa fica guardada (a incompleta é refeita se o arquivo voltar)
+    if (hash && completo && texto.trim()) {
+      await admin.from('transcricoes').upsert({ owner_id: dono!, hash, tipo: a.tipo, texto: texto.trim().slice(0, MAX_MATERIAL) })
+        .then(({ error }) => error && console.warn('[transcrição] guardar', error.message));
     }
   }
   return {
@@ -2001,8 +2028,16 @@ async function chat(s: Session, userText: string, ctx: Ctx, anexos: Anexo[] = []
   const usage = emptyUsage();
   const usageMateriais = emptyUsage();
   s.meta.turno += 1;
+  // o que não depende dos arquivos começa já, em paralelo com a leitura deles
+  const carteiraPronta = Promise.all([
+    vendeOnline(admin, ctx.userId).catch(() => false),
+    configLigada('carteira_disponivel').catch(() => false),
+  ]);
+  let marca = Date.now();
   s.meta.pendencias_tabela = await pendenciasDasTabelas(s);
   let goal = nextGoal(s);
+  somarTempo(ctx.tempos, 'pendencias', marca);
+  marca = Date.now();
 
   // Antes da conversa, cada arquivo vira o que o construtor lê:
   //  - planilha → tabela em Dados (ele recebe só o resumo e uma amostra)
@@ -2025,7 +2060,7 @@ async function chat(s: Session, userText: string, ctx: Ctx, anexos: Anexo[] = []
           return { bloco: { type: 'text', text: texto } as Anthropic.Beta.BetaContentBlockParam, material: null };
         }
       }
-      const m = await virarMaterial(a, usageMateriais);
+      const m = await virarMaterial(a, usageMateriais, ctx.userId);
       const { completo, ...material } = m;
       // catálogo ou lista grande dentro do PDF (centenas de produtos) vira tabela em Dados: o assistente
       // acha qualquer item na hora e o preço fica num lugar só
@@ -2044,6 +2079,7 @@ async function chat(s: Session, userText: string, ctx: Ctx, anexos: Anexo[] = []
       return { bloco: blocoDoAnexo(a), material: null };
     }
   }));
+  if (anexos.length) somarTempo(ctx.tempos, 'arquivos', marca);
 
   // os avisos de desfazer entram como nota antes da próxima fala do dono: sem
   // isso a IA lê a conversa antiga e trata como feito o que foi desfeito
@@ -2081,10 +2117,7 @@ async function chat(s: Session, userText: string, ctx: Ctx, anexos: Anexo[] = []
   });
 
   // o montador precisa saber se o link de pagamento já funciona nesta conta
-  const [recebeJa, carteiraAberta] = await Promise.all([
-    vendeOnline(admin, ctx.userId).catch(() => false),
-    configLigada('carteira_disponivel').catch(() => false),
-  ]);
+  const [recebeJa, carteiraAberta] = await carteiraPronta;
   const carteiraDaConta = recebeJa
     ? 'ativa (o link de pagamento já funciona).'
     : carteiraAberta
@@ -2121,6 +2154,8 @@ async function chat(s: Session, userText: string, ctx: Ctx, anexos: Anexo[] = []
   for (let i = 0; i < 10; i++) {
     // a pessoa tocou em "Parar": não começa outra rodada (nem grava mais nada nas tabelas)
     if (ctx.sinal?.aborted) break;
+    const inicioIa = Date.now();
+    if (ctx.tempos) ctx.tempos.rodadas = (ctx.tempos.rodadas ?? 0) + 1;
     const res = await anthropic.beta.messages.create({
       model,
       max_tokens: 8000,
@@ -2135,6 +2170,7 @@ async function chat(s: Session, userText: string, ctx: Ctx, anexos: Anexo[] = []
       if (ctx.sinal?.aborted) return null;
       throw e;
     });
+    somarTempo(ctx.tempos, 'ia', inicioIa);
     if (!res) break;
     addUsage(usage, res.usage);
     buscas += Number((res.usage as { server_tool_use?: { web_search_requests?: number } })?.server_tool_use?.web_search_requests ?? 0);
@@ -2170,6 +2206,7 @@ async function chat(s: Session, userText: string, ctx: Ctx, anexos: Anexo[] = []
     history.push({ role: 'assistant', content: res.content as Anthropic.Beta.BetaContentBlockParam[] });
     const results: Anthropic.Beta.BetaToolResultBlockParam[] = [];
     const usos = res.content.filter((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === 'tool_use');
+    const inicioFerramentas = Date.now();
     for (const [n, b] of usos.entries()) {
       let out: Record<string, unknown>;
       try {
@@ -2184,6 +2221,7 @@ async function chat(s: Session, userText: string, ctx: Ctx, anexos: Anexo[] = []
       }
       results.push({ type: 'tool_result', tool_use_id: b.id, content: JSON.stringify(out), ...(out.erro ? { is_error: true } : {}) });
     }
+    somarTempo(ctx.tempos, 'ferramentas', inicioFerramentas);
     // o limite de pesquisas vai como aviso (a lista de ferramentas não muda, para o cache valer)
     const avisoBusca: Anthropic.Beta.BetaTextBlockParam[] = buscas >= MAX_BUSCAS
       ? [{ type: 'text', text: '[sistema] As pesquisas na internet desta mensagem acabaram: siga com o que já encontrou, sem pesquisar de novo.' }]
@@ -2195,11 +2233,13 @@ async function chat(s: Session, userText: string, ctx: Ctx, anexos: Anexo[] = []
   if (!reply) {
     try {
       anotar('[sistema] Agora responda à pessoa em poucas frases: o que você gravou no documento e o próximo assunto. Sem ferramentas.');
+      const inicioFim = Date.now();
       const fim = await anthropic.beta.messages.create({
         model, max_tokens: 1500, system, tools: ferramentas, tool_choice: { type: 'none' }, messages: history,
         ...(usesFallback ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : {}),
       } as Anthropic.Beta.MessageCreateParamsNonStreaming);
       addUsage(usage, fim.usage);
+      somarTempo(ctx.tempos, 'ia_final', inicioFim);
       reply = textOf(fim.content as Array<{ type: string; text?: string }>);
     } catch (e) {
       console.error('[builder] resposta final', (e as Error).message);
@@ -2304,26 +2344,34 @@ Deno.serve(vigiar('assistant-builder-chat', async (req) => {
 
   try {
     const user = await requireUser(req);
-    await exigirTermos(user.id);
     const body = await req.json().catch(() => ({}));
     const action = String(body.action ?? 'load');
     const assistantId: string | null = body.assistant_id || null;
+    // as três conferências são só leituras: saem juntas, e o erro que vale continua sendo o primeiro na ordem de antes
+    const [termos, quemLido, donoLido] = await Promise.allSettled([
+      exigirTermos(user.id),
+      admin.from('profiles').select('tipo').eq('id', user.id).maybeSingle(),
+      assistantId ? admin.from('assistants').select('id').eq('id', assistantId).eq('owner_id', user.id).maybeSingle() : Promise.resolve(null),
+    ]);
+    if (termos.status === 'rejected') throw termos.reason;
     // montar assistente é da empresa: funcionário e cliente não gastam IA aqui
-    const { data: quem } = await admin.from('profiles').select('tipo').eq('id', user.id).maybeSingle();
+    const quem = quemLido.status === 'fulfilled' ? quemLido.value.data : null;
     if (quem?.tipo && quem.tipo !== 'empresa') throw new UserError('Só a conta da empresa monta assistentes.', 403);
 
     if (assistantId) {
-      const { data } = await admin.from('assistants').select('id').eq('id', assistantId).eq('owner_id', user.id).maybeSingle();
-      if (!data) throw new UserError('Assistente não encontrado.', 404);
+      if (donoLido.status === 'rejected') throw donoLido.reason;
+      if (!donoLido.value?.data) throw new UserError('Assistente não encontrado.', 404);
     }
 
     if (action === 'load') {
-      const s = await loadSession(user.id, assistantId);
-      const { payload } = await planInfo(user.id);
-      return json({ ...sessionPayload(s), messages: s.messages, publico: await publicInfo(assistantId), plano: payload });
+      const [s, { payload }, publico] = await Promise.all([loadSession(user.id, assistantId), planInfo(user.id), publicInfo(assistantId)]);
+      return json({ ...sessionPayload(s), messages: s.messages, publico, plano: payload });
     }
 
     if (action === 'message') {
+      const inicio = Date.now();
+      const tempos: Tempos = {};
+      let marca = inicio;
       const anexos = validarAnexos(body.anexos);
       const text = String(body.message ?? '').trim().slice(0, 12000) || (anexos.length ? 'Segue o arquivo.' : '');
       if (!text) throw new UserError('Mensagem vazia.');
@@ -2342,6 +2390,8 @@ Deno.serve(vigiar('assistant-builder-chat', async (req) => {
           throw new UserError(`O plano ${plan.nome} permite ${plan.assistentes} assistente${plan.assistentes > 1 ? 's' : ''}. Mude de plano para criar mais.`, 402);
         }
       }
+      somarTempo(tempos, 'plano', marca);
+      marca = Date.now();
 
       // uma mensagem de cada vez por conta: duas abas (ou pedidos em paralelo) não passam juntas pela cota
       // nem gravam o documento uma por cima da outra
@@ -2355,16 +2405,26 @@ Deno.serve(vigiar('assistant-builder-chat', async (req) => {
         }
         await admin.from('canal_eventos').upsert({ id: trava, criado_em: new Date().toISOString() });
       }
+      somarTempo(tempos, 'trava', marca);
       try {
+      marca = Date.now();
       const s = await loadSession(user.id, assistantId);
+      somarTempo(tempos, 'sessao', marca);
       const before = JSON.stringify(s.config);
-      const { reply, usage, usageMateriais, model } = await chat(s, text, { s, userId: user.id, touched: new Set(), maxTabelas: plan.tabelas, vendaInteligente: plan.vendaInteligente, sinal: req.signal }, anexos);
+      const { reply, usage, usageMateriais, model } = await chat(s, text, { s, userId: user.id, touched: new Set(), maxTabelas: plan.tabelas, vendaInteligente: plan.vendaInteligente, sinal: req.signal, tempos }, anexos);
+      marca = Date.now();
       // a pessoa cancelou a resposta (fechou o pedido): o documento fica como estava
       if (req.signal?.aborted) {
         await logUsage(admin, user.id, assistantId, 'builder', model, usage);
         return json({ cancelado: true });
       }
       await saveSession(s);
+      // o registro de uso (só depois que o documento foi gravado, como antes) vai junto com a segunda gravação
+      const usoGravado = Promise.all([
+        logUsage(admin, user.id, assistantId, 'builder', model, usage),
+        // a transcrição dos arquivos é Haiku; entra no custo sem contar como mensagem de montagem
+        usageMateriais.input ? logUsage(admin, user.id, assistantId, 'interno', MODELS.atendimento, usageMateriais) : null,
+      ]);
       // a resposta guarda a versão mais nova do documento logo depois dela: é o
       // ponto para onde "desfazer até aqui" volta
       const ultima = s.messages[s.messages.length - 1];
@@ -2372,9 +2432,9 @@ Deno.serve(vigiar('assistant-builder-chat', async (req) => {
         ultima.marco = s.historico[0]?.em ?? '';
         await saveSession(s);
       }
-      await logUsage(admin, user.id, assistantId, 'builder', model, usage);
-      // a transcrição dos arquivos é Haiku; entra no custo sem contar como mensagem de montagem
-      if (usageMateriais.input) await logUsage(admin, user.id, assistantId, 'interno', MODELS.atendimento, usageMateriais);
+      await usoGravado;
+      somarTempo(tempos, 'gravar', marca);
+      console.log('[tempo]', JSON.stringify({ funcao: 'criador', total: Date.now() - inicio, anexos: anexos.length, ...tempos }));
 
       // o que mudou, para a tela piscar os campos certos
       const after = s.config;

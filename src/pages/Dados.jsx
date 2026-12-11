@@ -544,7 +544,7 @@ export default function Dados() {
         <p className="muted">
           Copie as linhas na planilha e cole aqui. As colunas entram nesta ordem: <b>{colunas.map((c) => c.rotulo).join(', ')}</b>.
         </p>
-        <textarea className="textarea mono" rows={9} style={{ marginTop: 14, fontSize: 12.5 }} value={colado} onChange={(e) => setColado(e.target.value)} placeholder={'Tênis Corrida X\t399,90\nTênis Casual Y\t249,90'} />
+        <textarea className="textarea mono" aria-label="Linhas copiadas da planilha" rows={9} style={{ marginTop: 14, fontSize: 12.5 }} value={colado} onChange={(e) => setColado(e.target.value)} placeholder={'Tênis Corrida X\t399,90\nTênis Casual Y\t249,90'} />
         <div className="modal-foot">
           <button type="button" className="btn btn-ghost" onClick={() => setColando(false)}>Cancelar</button>
           <button type="button" className="btn btn-primary" onClick={importar} disabled={!colado.trim()}>Importar linhas</button>

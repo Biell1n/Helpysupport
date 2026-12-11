@@ -19,11 +19,14 @@ export default function MenuMais({ itens, rotulo = 'Mais ações', className = '
         setAberto(false);
         raiz.current?.querySelector('button')?.focus();
       }
-      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      // Tab sai do menu: fecha, e o foco segue o caminho normal da página
+      if (e.key === 'Tab') setAberto(false);
+      if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) {
         e.preventDefault();
         const opcoes = [...raiz.current.querySelectorAll('[role="menuitem"]')];
         const i = opcoes.indexOf(document.activeElement);
-        opcoes[(i + (e.key === 'ArrowDown' ? 1 : -1) + opcoes.length) % opcoes.length]?.focus();
+        const alvo = e.key === 'Home' ? 0 : e.key === 'End' ? opcoes.length - 1 : (i + (e.key === 'ArrowDown' ? 1 : -1) + opcoes.length) % opcoes.length;
+        opcoes[alvo]?.focus();
       }
     };
     document.addEventListener('pointerdown', fora);

@@ -111,6 +111,7 @@ export default function Avisos() {
                 >
                   <textarea
                     className="textarea"
+                    aria-label="Resposta para ensinar ao assistente"
                     rows={2}
                     autoFocus
                     value={resposta}
