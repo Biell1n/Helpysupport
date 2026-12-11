@@ -103,6 +103,18 @@ Notas de trabalho para quem continuar o desenvolvimento.
     leituras da IA em paralelo; "pendencias" do criador em 2 idas ao banco.
 - [~] Publicar sem depender do repositório público: Action pronta, falta o segredo (ver "Como publicar as funções").
 
+- [~] Rodada de qualidade (dez/2026), parada às 04:58 UTC porque o crédito da Anthropic acabou
+  (o aviso "A IA do Helpy parou" chegou certo no sino das contas internas):
+  - Chamados de ponta a ponta OK: abre com nome e contato, fila, a IA segura a pessoa sem
+    prometer prazo, dono assume e responde, cliente vê, IA fica quieta com humano, devolver,
+    encerrar, avaliar e reabrir (volta para a fila). Depois de devolvido, a IA usa o que a
+    equipe combinou (15% para ONG, conta certa).
+  - Mais 4 ramos montados pelo criador (escola de inglês e buffet com venda inteligente, loja de
+    roupas, delivery): listas, escada de negociação e teto gravados certos; publicar 17–20 s.
+    As conversas de venda desses 4 ramos ficaram por fazer (sem crédito).
+  - Custo: atendimento ~US$ 0,0012 por resposta (quase tudo do cache), criador ~US$ 0,019 por
+    mensagem, publicar ~US$ 0,02. Sem corte possível sem trocar modelo ou esforço.
+
 ## Como publicar as funções
 
 Hoje: depois do merge, deploy pelo MCP do Supabase com um `index.ts` de uma linha que
@@ -121,6 +133,12 @@ mão e conferir, e só então deixar o repositório privado. Nada no ar quebra a
 As tabelas `codigo_*` e a função `codigo` (respondendo 410) sobraram da tentativa.
 
 ## Propostas (mudam o que o cliente vê; não foram feitas)
+
+- IA sem crédito (ou fora do ar): hoje o chat responde "Não consegui responder agora. Pode mandar
+  de novo?" e a pessoa tenta à toa. Melhor cair no modo recado: pedir nome e contato e avisar a
+  equipe, como já acontece quando a cota do mês acaba.
+- Aviso de chamado novo fora do painel (e-mail ou WhatsApp do dono): hoje só toca som e aviso do
+  navegador com o painel aberto; com o painel fechado, o chamado espera sem ninguém saber.
 
 - Agenda por profissional: hoje cada negócio tem uma agenda com N vagas por horário.
   Na clínica (3 profissionais) e no salão (cabelo e unhas) dois serviços de pessoas
