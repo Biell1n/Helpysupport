@@ -115,6 +115,32 @@ Notas de trabalho para quem continuar o desenvolvimento.
   - Custo: atendimento ~US$ 0,0012 por resposta (quase tudo do cache), criador ~US$ 0,019 por
     mensagem, publicar ~US$ 0,02. Sem corte possível sem trocar modelo ou esforço.
 
+- [x] "Você está grávida?" no salão — causa raiz e correção na origem (dez/2026):
+  - Causa: o manual do especialista (texto que a IA escreve ao publicar, `_shared/dossie.ts`)
+    pedia "perguntas de diagnóstico" e listava como erro "não perguntar o histórico químico".
+    O atendente passou a fazer triagem antes de falar de química e juntou isso com a regra da
+    dona ("não fazemos química em gestante"). Nenhuma regra mandava perguntar de gravidez: foi
+    o modelo generalizando uma contraindicação, empurrado pelo manual. Vale para qualquer ramo.
+  - Correção: o gerador do manual só deixa perguntas sobre o pedido, nunca sobre a vida da
+    pessoa (versão v6: o manual é reescrito na próxima publicação de cada assistente). E uma
+    regra global no atendimento (ASSUNTO PESSOAL, vale com ou sem regras do dono e acima do
+    manual): não perguntar saúde, gravidez, idade, peso, religião, renda etc. que a pessoa não
+    trouxe. Exceções: o que a ficha manda conferir de todo mundo (vacina, documento) e o
+    motivo da consulta em negócio de saúde.
+  - Testes: `_shared/sensivel.ts` acusa pergunta sensível que o cliente não puxou (7 testes no
+    CI, com as frases reais do salão) e `scripts/qa/perguntas-sensiveis.ts` conversa com
+    atendentes de salão, clínica, estética, academia, pet shop e restaurante e passa cada
+    resposta pelo detector. Rodar quando houver crédito na Anthropic.
+- [ ] Agenda por profissional (aprovada): custo estimado e desprezível — com mais de uma
+  agenda, ~200 tokens a mais na parte do prompt que fica em cache e ~40 nas ferramentas
+  (~US$ 0,0001 por conversa, US$ 0,02–0,05 por mês num cliente de 200–500 conversas); com uma
+  agenda só, nada muda. Banco: zero consultas a mais (a agenda do dia já sai numa consulta;
+  passa a filtrar pela agenda). Limite proposto: Teste grátis 2, Essencial 2, Profissional 5,
+  Business 15. Construção: `agenda_config` vira várias linhas por conta (nome, serviços, dias),
+  `agendamentos.agenda_id`, `ver_horarios`/`agendar` com a agenda (ou "qualquer"), o criador
+  monta as agendas, trava do limite no banco e a tela (menu das agendas com "+"). Fica para
+  uma sessão nova (esta está no fim do contexto).
+
 ## Como publicar as funções
 
 Hoje: depois do merge, deploy pelo MCP do Supabase com um `index.ts` de uma linha que
