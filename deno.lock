@@ -5,6 +5,7 @@
     "jsr:@std/internal@^1.0.12": "1.0.14",
     "npm:@anthropic-ai/sdk@0.131": "0.131.0",
     "npm:@supabase/supabase-js@2": "2.117.2",
+    "npm:jose@5.9.6": "5.9.6",
     "npm:mssql@11.0.1": "11.0.1",
     "npm:mysql2@3.11.3": "3.11.3",
     "npm:postgres@3.4.5": "3.4.5"
@@ -393,6 +394,9 @@
       "dependencies": [
         "is-inside-container"
       ]
+    },
+    "jose@5.9.6": {
+      "integrity": "sha512-AMlnetc9+CV9asI19zHmrgS/WYsWUwCn2R7RzlbJWD7F9eWYUTGyBmU9o6PxngtLGOiDGPRu+Uc4fhKzbpteZQ=="
     },
     "js-md4@0.3.2": {
       "integrity": "sha512-/GDnfQYsltsjRswQhN9fhv3EMw2sCpUdrdxyWDOUK7eyD++r3gRhzgiQgc/x4MAv2i1iuQ4lxO5mvqM3vj4bwA=="

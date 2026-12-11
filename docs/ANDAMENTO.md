@@ -89,6 +89,50 @@ Notas de trabalho para quem continuar o desenvolvimento.
   - acessibilidade: nome para leitor de tela nos campos sem rótulo, número
     de chamados lido no menu, Home/End/Tab no menu "⋯", foco preso no
     vídeo do tutorial
+- [x] Teste de ponta a ponta por nicho (dez/2026): 3 contas de QA no teste grátis
+  (`profiles.conta_teste = true`, ficam fora de relatórios e cotas de clientes
+  reais), montadas pelo criador como um dono comum (8 mensagens cada) e 30
+  conversas pelo chat do site (18 como visitante, 12 pelo "Testar").
+  - Clínica 9/10, pet shop 9/10, salão 8/10. Agenda e pedido gravados certos,
+    nada inventado, regras e tentativas de quebrar regra respeitadas.
+  - Resposta: mediana 6,7 s, 90% até 8,8 s. Custo: ~US$ 0,002 por conversa;
+    montar um atendente ~US$ 0,17. Rodada inteira ~US$ 0,6.
+  - Corrigido: limite de situação pessoal (gestante, criança, doença) não vira
+    pergunta a quem não falou disso; pedir nome e contato com todas as letras
+    ao abrir chamado; não dizer a hora atual sem motivo; publicar com as duas
+    leituras da IA em paralelo; "pendencias" do criador em 2 idas ao banco.
+- [x] Publicar sem depender do repositório público: ver "Como publicar as funções".
+
+## Como publicar as funções
+
+O código não é mais lido de raw.githubusercontent.com. A cada push no `main`, a Action
+`.github/workflows/enviar-codigo.yml` junta o código das funções
+(`scripts/codigo-das-funcoes.mjs`) e manda para a função `codigo`, que guarda no banco
+(`codigo_arquivos`, `codigo_versoes`). A Action se identifica pelo token OIDC do GitHub
+(repositório 1406457332, ramo main): não há chave guardada.
+
+Para publicar uma função depois do merge (e de a Action terminar):
+1. Bilhete de 10 minutos para a versão: `insert into codigo_entregas (sha) values ('<sha do main>') returning id;`
+2. Deploy (MCP do Supabase) com um `index.ts` de uma linha:
+   `import 'https://cdscurcwcyzeagincjdv.supabase.co/functions/v1/codigo/<bilhete>/supabase/functions/<função>/index.ts';`
+   verify_jwt falso: public-chat, pagamentos, codigo. Verdadeiro: as outras.
+
+O Supabase junta o código na hora do deploy (ESZip), então a função no ar não depende
+mais do endereço depois de publicada: o repositório pode ficar privado sem quebrar nada.
+
+## Propostas (mudam o que o cliente vê; não foram feitas)
+
+- Agenda por profissional: hoje cada negócio tem uma agenda com N vagas por horário.
+  Na clínica (3 profissionais) e no salão (cabelo e unhas) dois serviços de pessoas
+  diferentes não podem ser marcados no mesmo horário com 1 vaga. Ter "quem atende"
+  em cada serviço, com os dias de cada um.
+- Conferência antes de publicar avisar serviço da agenda sem duração (a hidratação do
+  salão ficou com 30 min padrão porque a dona não respondeu a pergunta do criador).
+- Contraste (WCAG AA, texto pequeno precisa 4,5:1; borda de campo 3:1):
+  claro — verde `--folha` 4,2:1 e vermelho `--brasa` 4,3:1 sobre `--papel`, `--tinta-3`
+  4,4:1 e azul `--senha` 4,3:1 sobre `--papel-2`; borda `--linha-forte` 1,3–1,5:1.
+  Escuro — azul `--senha` como texto 3,1–4,2:1 (onde não usa `--senha-texto`);
+  borda `--linha-forte` 1,5–2:1. Botão principal (branco sobre azul) passa: 4,9 e 4,6.
 
 ## Falta
 
@@ -114,9 +158,9 @@ Notas de trabalho para quem continuar o desenvolvimento.
 
 - Esquema novo aplicado; as 41 tabelas e 11 funções SQL do Horizons
   foram movidas para o esquema `legado` (nada foi apagado).
-- As 8 funções deste repositório publicadas (public-chat, pagamentos,
+- As 9 funções deste repositório publicadas (public-chat, pagamentos,
   canais, conta, assistant-builder-chat, suporte, dados-e-relatorios,
-  sql-server). As 27 funções antigas do Horizons respondem 410 e ninguém
+  sql-server, codigo). As 27 funções antigas do Horizons respondem 410 e ninguém
   as chama; falta o dono apagar pelo painel (Edge Functions).
 - Falta o dono configurar: segredo `ANTHROPIC_API_KEY`, URLs de
   redirecionamento do Auth e, se quiser, o provedor Google.
