@@ -69,6 +69,26 @@ Notas de trabalho para quem continuar o desenvolvimento.
 - [x] `public-chat` + núcleo `_shared/atendimento.ts` (o ofício por
       modelo, qualificação pelo catálogo, tabelas, lacunas, encerrar,
       chamado, agenda, recado quando a cota acaba, modo teste do dono)
+- [x] Bastidores (dez/2026), sem mudar o que o cliente vê:
+  - testes automáticos (`supabase/functions/tests/`, 40 testes: planos,
+    cobrança, cotas, alerta de erro) e testes no Postgres
+    (`supabase/tests/banco/`: as migrações num banco limpo + cotas e
+    travas); GitHub Actions roda lint, build e os dois a cada PR
+    (`.github/workflows/verificar.yml`)
+  - alerta de erro das funções (`_shared/vigia.ts`): erro 500 vira aviso
+    no sino das contas internas (no máximo 1 por função por hora) e vai
+    para o Sentry quando o segredo `SENTRY_DSN` existir
+  - banco: índices nas chaves estrangeiras, índice repetido removido,
+    regras de acesso de `assistants` e `agenda_config` juntadas
+  - criador: transcrição de PDF/imagem guardada pelo hash do arquivo, por
+    conta (`transcricoes`); o mesmo arquivo de novo não é lido outra vez.
+    A cota do cliente não muda (a leitura nunca contou nela)
+  - criador: tempo de cada etapa no log (`[tempo] {...}`: plano, trava,
+    sessao, pendencias, arquivos, ia, rodadas, ferramentas, ia_final,
+    gravar, total) e leituras independentes em paralelo
+  - acessibilidade: nome para leitor de tela nos campos sem rótulo, número
+    de chamados lido no menu, Home/End/Tab no menu "⋯", foco preso no
+    vídeo do tutorial
 
 ## Falta
 
@@ -94,9 +114,10 @@ Notas de trabalho para quem continuar o desenvolvimento.
 
 - Esquema novo aplicado; as 41 tabelas e 11 funções SQL do Horizons
   foram movidas para o esquema `legado` (nada foi apagado).
-- `assistant-builder-chat` e `public-chat` publicadas com o código deste
-  repositório. As outras 26 funções antigas continuam lá sem uso; dá
-  para apagar pelo painel (Edge Functions).
+- As 8 funções deste repositório publicadas (public-chat, pagamentos,
+  canais, conta, assistant-builder-chat, suporte, dados-e-relatorios,
+  sql-server). As 27 funções antigas do Horizons respondem 410 e ninguém
+  as chama; falta o dono apagar pelo painel (Edge Functions).
 - Falta o dono configurar: segredo `ANTHROPIC_API_KEY`, URLs de
   redirecionamento do Auth e, se quiser, o provedor Google.
 
@@ -115,8 +136,10 @@ Notas de trabalho para quem continuar o desenvolvimento.
 - [ ] Proteção contra senhas vazadas no Auth (Authentication → Policies;
       plano Pro). A tela já confere, o servidor ainda não.
 - [ ] Plano Pro do Supabase (backup diário e sem pausa por inatividade).
-- [ ] Monitoramento: Sentry (erros) e UptimeRobot (site fora do ar).
-- [ ] Testes automáticos da parte de dinheiro e CI (lint + build).
+- [ ] Monitoramento: o alerta de erro no sino já funciona e o código já
+      manda para o Sentry; falta criar o projeto no Sentry e gravar o
+      segredo `SENTRY_DSN`, e ligar o UptimeRobot (site fora do ar).
+- [x] Testes automáticos da parte de dinheiro e CI (lint + build + testes).
 - [ ] Contrato de operador de dados (LGPD) para as empresas clientes.
 
 Já resolvido: e-mails do Auth em português pelo domínio próprio
