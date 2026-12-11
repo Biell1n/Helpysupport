@@ -50,7 +50,7 @@ export default function Pedidos() {
     // erro não vira "nenhum pedido ainda": mostra o aviso e deixa tentar de novo
     if (error) return setPedidos('erro');
     setPedidos(data ?? []);
-  }, [avisar]);
+  }, []);
 
   // o nome do assistente aparece no pedido quando a conta tem mais de um
   useEffect(() => {
