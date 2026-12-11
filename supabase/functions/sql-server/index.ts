@@ -10,6 +10,7 @@
 import mssql from 'npm:mssql@11.0.1';
 import { corsHeaders, json, UserError } from '../_shared/cors.ts';
 import { comTempo, configSql, hostPublico, montarConsulta, nomeTls, TEMPO_MS, termoDeBusca, traduzErro } from '../_shared/sql.ts';
+import { vigiar } from '../_shared/vigia.ts';
 
 /** Só o próprio Helpy chama esta função: a mesma chave de serviço que o servidor usa para chamá-la. */
 function chamadaInterna(req: Request): boolean {
@@ -24,7 +25,7 @@ function chamadaInterna(req: Request): boolean {
   return false;
 }
 
-Deno.serve(async (req) => {
+Deno.serve(vigiar('sql-server', async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   try {
     if (!chamadaInterna(req)) return json({ error: 'Acesso negado.' }, 403);
@@ -57,4 +58,4 @@ Deno.serve(async (req) => {
     }
     return json({ error: 'Falha no SQL Server.' }, 500);
   }
-});
+}));

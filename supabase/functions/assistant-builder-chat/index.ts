@@ -38,6 +38,7 @@ import {
   EMPTY_CONFIG, type FieldDef, hardenCollection, limpo, type Material, type MensagemBuilder, type Meta, missingCritical,
   type Modelo, MODELOS, normalizeConfig, normalizeMeta, PRICE_RE, type Schema, semNoItem, slug, valueOf, VENDA_ANOTA, VENDA_NAO, VENDA_SIM, VENDA_INTELIGENTE, VENDE,
 } from '../_shared/schema.ts';
+import { vigiar } from '../_shared/vigia.ts';
 
 type Versao = { em: string; config: Config; meta: Meta };
 
@@ -2298,7 +2299,7 @@ async function resumirIntencao(s: Session): Promise<string> {
 // Handler
 // ------------------------------------------------------------
 
-Deno.serve(async (req) => {
+Deno.serve(vigiar('assistant-builder-chat', async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
 
   try {
@@ -2725,5 +2726,5 @@ Deno.serve(async (req) => {
     console.error('[builder]', err);
     return json({ error: 'Algo deu errado do nosso lado. Tente de novo em instantes.' }, 500);
   }
-});
+}));
 

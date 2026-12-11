@@ -1,0 +1,31 @@
+name: Verificar
+
+# A cada push e pull request: lint e build do site e os testes das funções do servidor
+# (dinheiro, cotas, planos iguais no site e no servidor, vigia de erros).
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verificar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Testes das funções do servidor
+        run: deno test --no-check --node-modules-dir=none --allow-env --allow-read supabase/functions/tests/

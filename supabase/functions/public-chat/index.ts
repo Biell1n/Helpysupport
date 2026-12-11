@@ -28,6 +28,7 @@ import { normalizeConfig, sugestoesIniciais, valueOf } from '../_shared/schema.t
 import { AVISO_DESLIGADO, avisarCotaDeAtendimentos, avisarCotaDeMensagens, MOTIVO_APRENDIZ, MOTIVO_DESLIGADO, MOTIVO_RECADO, recadoPodeSeguir, usarExtra } from '../_shared/extra.ts';
 import { ehDoCanal, receberDoCanal } from '../_shared/canal-webhook.ts';
 import { assistenteNoPlano, FORA_DO_PLANO } from '../_shared/limites.ts';
+import { avisarErro, vigiar } from '../_shared/vigia.ts';
 
 const MAX_CHARS = 2000;
 const BITS_DESAFIO = 17;
@@ -144,7 +145,7 @@ const estado = (c: Conversa) => ({
 const paraOCliente = (m: { role: string; author_name?: string | null }) =>
   m.role !== 'system' || String(m.author_name ?? '').startsWith('evento:');
 
-Deno.serve(async (req) => {
+Deno.serve(vigiar('public-chat', async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   // WhatsApp, Instagram e Discord avisam neste mesmo endereço
   if (ehDoCanal(req)) return receberDoCanal(req);
@@ -172,9 +173,12 @@ Deno.serve(async (req) => {
           ultima = etapa;
           escrever({ etapa });
         }, () => tratar(req, body));
+        // a resposta ao vivo sai sempre com 200: o erro de dentro também vai para o vigia
+        if (res.status >= 500) avisarErro('public-chat', req, `respondeu ${res.status} (ao vivo).`);
         await escrever({ final: await res.json(), status: res.status });
       } catch (e) {
         console.error('[public-chat] ao vivo', e);
+        avisarErro('public-chat', req, e);
         await escrever({ final: { error: 'Algo deu errado do nosso lado. Tente de novo em instantes.' }, status: 500 });
       } finally {
         await w.close().catch(() => {});
@@ -183,7 +187,7 @@ Deno.serve(async (req) => {
     return new Response(readable, { headers: { ...corsHeaders, 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store' } });
   }
   return await tratar(req, body);
-});
+}));
 
 // deno-lint-ignore no-explicit-any
 async function tratar(req: Request, body: any): Promise<Response> {
