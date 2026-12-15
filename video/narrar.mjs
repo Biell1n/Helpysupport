@@ -13,7 +13,7 @@ import path from 'node:path';
 
 const PASTA = path.join(path.dirname(fileURLToPath(import.meta.url)), 'narracao');
 const CHAVE = process.env.ELEVEN_API_KEY;
-const VOZ = process.env.ELEVEN_VOZ || 'EXAVITQu4vr4xnSDxMaL'; // Sarah
+const VOZ = process.env.ELEVEN_VOZ || 'fUAUU80st9SqdYx319Zk'; // Luciana Cadar (calma, professora, pt-BR)
 if (!CHAVE) throw new Error('Defina ELEVEN_API_KEY');
 
 export const FALAS = {
@@ -40,11 +40,12 @@ for (const cena of pedidas) {
     headers: { 'xi-api-key': CHAVE, 'Content-Type': 'application/json' },
     body: JSON.stringify({
       text: FALAS[cena],
-      model_id: 'eleven_multilingual_v2',
+      model_id: 'eleven_v4',
+      // sem o idioma fixo, o modelo adivinha pelo texto e pode sair com sotaque espanhol
+      language_code: 'pt-BR',
       // o texto vizinho deixa a entonação contínua entre as cenas
       previous_text: FALAS[ordem[i - 1]] ?? undefined,
       next_text: FALAS[ordem[i + 1]] ?? undefined,
-      voice_settings: { stability: 0.5, similarity_boost: 0.8, style: 0.2, use_speaker_boost: true },
     }),
   });
   if (!r.ok) throw new Error(`${cena}: ${r.status} ${await r.text()}`);
