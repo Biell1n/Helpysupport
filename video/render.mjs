@@ -13,6 +13,7 @@ import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { mkdir, unlink } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 
 const require = createRequire(import.meta.url);
@@ -73,9 +74,18 @@ if (falas.length) {
   await mkdir(path.join(DIR, 'saida'), { recursive: true });
   const entradas = falas.flatMap((f) => ['-i', path.join(DIR, f.arquivo)]);
   const atrasos = falas.map((f, i) => `[${i + 1}:a]adelay=${f.inicio}:all=1[a${i}]`).join(';');
-  const soma = `${falas.map((_, i) => `[a${i}]`).join('')}amix=inputs=${falas.length}:normalize=0,loudnorm=I=-16:TP=-1.5,apad[voz]`;
+  const vozes = `${falas.map((_, i) => `[a${i}]`).join('')}amix=inputs=${falas.length}:normalize=0`;
+  // trilha de fundo (video/narracao/trilha.mp3, opcional): baixa, entra e sai suave e abaixa mais
+  // quando a voz fala (sidechain), para nunca brigar com a narração
+  const trilha = path.join(DIR, 'narracao', 'trilha.mp3');
+  const comTrilha = existsSync(trilha);
+  const seg = (duracao / 1000).toFixed(2);
+  const soma = comTrilha
+    ? `${vozes},asplit=2[vz][vzsc];[${falas.length + 1}:a]atrim=0:${seg},volume=0.45,afade=t=in:d=1.5,afade=t=out:st=${(duracao / 1000 - 3).toFixed(2)}:d=3[mus];` +
+      `[mus][vzsc]sidechaincompress=threshold=0.02:ratio=8:attack=30:release=500[musd];[vz][musd]amix=inputs=2:normalize=0,loudnorm=I=-16:TP=-1.5,apad[voz]`
+    : `${vozes},loudnorm=I=-16:TP=-1.5,apad[voz]`;
   await rodar([
-    '-y', '-loglevel', 'error', '-i', mudo, ...entradas,
+    '-y', '-loglevel', 'error', '-i', mudo, ...entradas, ...(comTrilha ? ['-i', trilha] : []),
     '-filter_complex', `${atrasos};${soma}`,
     '-map', '0:v', '-map', '[voz]', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '128k', '-ar', '44100', '-shortest', '-movflags', '+faststart',
     path.join(DIR, 'saida', 'helpy-demo-narrado.mp4'),

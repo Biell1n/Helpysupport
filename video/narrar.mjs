@@ -13,19 +13,19 @@ import path from 'node:path';
 
 const PASTA = path.join(path.dirname(fileURLToPath(import.meta.url)), 'narracao');
 const CHAVE = process.env.ELEVEN_API_KEY;
-const VOZ = process.env.ELEVEN_VOZ || 'fUAUU80st9SqdYx319Zk'; // Luciana Cadar (calma, professora, pt-BR)
+const VOZ = process.env.ELEVEN_VOZ || 'WrT2M515LQuE5m5EYh0W'; // James - Deep Narrator (grave, de trailer, pt-BR)
 if (!CHAVE) throw new Error('Defina ELEVEN_API_KEY');
 
 export const FALAS = {
   abertura: 'Seu atendimento nunca fecha. Conheça o Helpy!',
-  conte: 'Você conta como o seu negócio funciona, do seu jeito, numa conversa. E o Helpy monta o seu atendente.',
+  conte: 'Você conta como o seu negócio funciona, do seu jeito, numa conversa. E o Helpy monta o seu assistente.',
   publique: 'Depois, é só publicar o link: na bio, no site ou no QR code do balcão. Ele responde, consulta seus preços e marca horários, a qualquer hora.',
   canais: 'E atende onde o seu cliente já está: no WhatsApp, no Instagram, no Discord e no seu site. Tudo cai num painel só.',
   dados: 'Ele também se conecta com o que você já usa: planilhas do Excel e do Google, bancos de dados SQL, e sistemas como SAP e TOTVS. Preço e estoque, sempre certos.',
   chamados: 'Quando o assunto precisa de gente, ele abre um chamado com o resumo, e você responde na mesma conversa.',
   relatorios: 'E os relatórios mostram o que os seus clientes mais perguntam.',
   planos: 'Planos a partir de setenta e nove reais por mês.',
-  fechamento: 'Teste grátis por sete dias. Crie o seu atendente.',
+  fechamento: 'Teste grátis por sete dias. Crie o seu assistente.',
 };
 
 const ordem = Object.keys(FALAS);
