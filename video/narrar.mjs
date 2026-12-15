@@ -13,7 +13,7 @@ import path from 'node:path';
 
 const PASTA = path.join(path.dirname(fileURLToPath(import.meta.url)), 'narracao');
 const CHAVE = process.env.ELEVEN_API_KEY;
-const VOZ = process.env.ELEVEN_VOZ || 'WrT2M515LQuE5m5EYh0W'; // James - Deep Narrator (grave, de trailer, pt-BR)
+const VOZ = process.env.ELEVEN_VOZ || 'RqO9a86p7KIlAA8RMw0I'; // Betina (feminina, jovem, vibrante, pt-BR)
 if (!CHAVE) throw new Error('Defina ELEVEN_API_KEY');
 
 export const FALAS = {
