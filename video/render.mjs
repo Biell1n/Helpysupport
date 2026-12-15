@@ -81,7 +81,7 @@ if (falas.length) {
   const comTrilha = existsSync(trilha);
   const seg = (duracao / 1000).toFixed(2);
   const soma = comTrilha
-    ? `${vozes},asplit=2[vz][vzsc];[${falas.length + 1}:a]atrim=0:${seg},volume=0.45,afade=t=in:d=1.5,afade=t=out:st=${(duracao / 1000 - 3).toFixed(2)}:d=3[mus];` +
+    ? `${vozes},asplit=2[vz][vzsc];[${falas.length + 1}:a]atrim=0:${seg},volume=0.12,afade=t=in:d=1.5,afade=t=out:st=${(duracao / 1000 - 3).toFixed(2)}:d=3[mus];` +
       `[mus][vzsc]sidechaincompress=threshold=0.02:ratio=8:attack=30:release=500[musd];[vz][musd]amix=inputs=2:normalize=0,loudnorm=I=-16:TP=-1.5,apad[voz]`
     : `${vozes},loudnorm=I=-16:TP=-1.5,apad[voz]`;
   await rodar([
