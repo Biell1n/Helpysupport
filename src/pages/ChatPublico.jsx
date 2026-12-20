@@ -395,10 +395,26 @@ export function Conversa({ token, assistantId, modoTeste = false, cabecalho = tr
       {cabecalho && (
         <header className="publico-top">
           <div className="publico-top-in">
-            {info?.foto ? <img className="publico-avatar publico-avatar-foto" src={info.foto} alt="" /> : <span className="publico-avatar" aria-hidden="true">{nome[0]?.toUpperCase()}</span>}
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <b style={{ display: 'block' }}>{nome}</b>
-              <span className="faint" style={{ fontSize: 13 }}>{info?.negocio || 'Atendimento online'}</span>
+            {!info ? (
+              // enquanto carrega, não mostra um nome genérico que depois troca
+              <span className="publico-avatar skeleton" aria-hidden="true" />
+            ) : info.foto ? (
+              <img className="publico-avatar publico-avatar-foto" src={info.foto} alt="" />
+            ) : (
+              <span className="publico-avatar" aria-hidden="true">{nome[0]?.toUpperCase()}</span>
+            )}
+            <div style={{ flex: 1, minWidth: 0 }} aria-busy={!info || undefined}>
+              {info ? (
+                <>
+                  <b style={{ display: 'block' }}>{nome}</b>
+                  <span className="faint" style={{ fontSize: 13 }}>{info.negocio || 'Atendimento online'}</span>
+                </>
+              ) : (
+                <>
+                  <span className="skeleton" style={{ display: 'block', width: 120, height: 14, minHeight: 0, borderRadius: 6 }} />
+                  <span className="skeleton" style={{ display: 'block', width: 160, height: 11, minHeight: 0, borderRadius: 6, marginTop: 7 }} />
+                </>
+              )}
             </div>
             {estado.numero && (
               <span className="badge badge-plain mono" title="Número do seu atendimento">{numero(estado.numero)}</span>

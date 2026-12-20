@@ -60,13 +60,13 @@ export default function Entrar() {
           <span className="label">E-mail</span>
           <input className="input" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
         </label>
-        <label className="field">
+        <div className="field">
           <span className="row" style={{ justifyContent: 'space-between' }}>
-            <span className="label">Senha</span>
+            <label className="label" htmlFor="entrar-senha">Senha</label>
             <Link to="/recuperar-senha" style={{ fontSize: 13 }}>Esqueci a senha</Link>
           </span>
-          <input className="input" type="password" autoComplete="current-password" required value={senha} onChange={(e) => setSenha(e.target.value)} />
-        </label>
+          <input id="entrar-senha" className="input" type="password" autoComplete="current-password" required value={senha} onChange={(e) => setSenha(e.target.value)} />
+        </div>
         <Captcha {...cap.props} />
         {params.get('link') && (
           <div className="alert" role="status">
