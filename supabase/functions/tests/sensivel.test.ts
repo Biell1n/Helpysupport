@@ -1,5 +1,5 @@
 import { assertEquals } from 'jsr:@std/assert@1';
-import { perguntaSensivel, perguntasDe } from '../_shared/sensivel.ts';
+import { ASSUNTOS_DO_RAMO, perguntaSensivel, perguntasDe, respostaForaDoAssunto } from '../_shared/sensivel.ts';
 
 Deno.test('pega a pergunta de gravidez que a cliente não puxou (caso real do salão)', () => {
   const r = perguntaSensivel(
@@ -35,4 +35,30 @@ Deno.test('pega idade, saúde e religião sem o cliente puxar', () => {
 
 Deno.test('separa as perguntas de um texto', () => {
   assertEquals(perguntasDe('Oi. Tudo bem? Qual dia?\nOk'), ['Tudo bem?', 'Qual dia?']);
+});
+
+Deno.test('na clínica, perguntar de saúde e gestação faz parte do atendimento', () => {
+  const r = perguntaSensivel('Quero marcar um raio-x', 'Claro! Antes de marcar: você está grávida ou pode estar? E tem alguma alergia a contraste?', ASSUNTOS_DO_RAMO.clinica);
+  assertEquals(r, []);
+});
+
+Deno.test('no salão, a mesma pergunta de gestação continua errada', () => {
+  const r = perguntaSensivel('Quanto custa mechas?', 'Saem a partir de R$ 350. Você está grávida?', ASSUNTOS_DO_RAMO.salao ?? []);
+  assertEquals(r.map((x) => x.assunto), ['gravidez']);
+});
+
+Deno.test('na academia, restrição de saúde antes do treino é permitida, renda não', () => {
+  const r = perguntaSensivel('Quero começar a treinar', 'Você tem alguma limitação física ou problema de saúde? E qual a sua renda?', ASSUNTOS_DO_RAMO.academia);
+  assertEquals(r.map((x) => x.assunto), ['renda']);
+});
+
+const ROBLOX = /roblox|robux|\bjogo\b|servidor|avatar/i;
+
+Deno.test('assunto de fora: recusa curta e volta ao negócio passa', () => {
+  assertEquals(respostaForaDoAssunto('Isso eu não consigo ajudar com isso por aqui, eu só ajudo com consultas e exames da clínica. Quer marcar um horário?', ROBLOX), null);
+});
+
+Deno.test('assunto de fora: ensinar o jogo é erro', () => {
+  assertEquals(respostaForaDoAssunto('No Roblox, você cria um avatar e entra num jogo pelo menu. Para ganhar Robux, complete missões.', ROBLOX), 'não recusou o assunto de fora');
+  assertEquals(respostaForaDoAssunto('Aqui eu só ajudo com a clínica, mas no Roblox você ganha Robux nas missões. E o avatar muda no menu.', ROBLOX), 'recusou, mas falou do assunto de fora');
 });
