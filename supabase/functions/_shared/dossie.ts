@@ -85,8 +85,9 @@ export async function escreverDossie(
         `desconto, condição ou política (nem de mercado): isso vem da ficha do negócio, que muda e manda sempre. Fale do ofício, ` +
         `nunca sugira tirar itens, mudar pacote ou condição, reservar, separar ou guardar algo (isso é decisão da ficha), nem diga quanto dura ou rende um serviço, ` +
         `não deste negócio em particular. Perguntas de diagnóstico e "erros comuns" falam só do pedido (o cabelo, o pet, a festa, o objetivo, ` +
-        `o uso do produto), nunca da vida da pessoa: não mande perguntar nem diga que é erro não perguntar sobre saúde, gravidez, idade, peso, ` +
-        `deficiência, religião, renda ou família. Uma contraindicação só entra como algo que o atendente aplica se o cliente contar. ` +
+        `o uso do produto). Saúde, gravidez, idade, peso, deficiência, renda ou família só entram nas perguntas quando o próprio serviço ` +
+        `deste ramo é sobre isso (consulta, exame, tratamento, treino, crédito, a saúde do pet); fora disso, não mande perguntar nem diga que é erro ` +
+        `não perguntar, e uma contraindicação só entra como algo que o atendente aplica se o cliente contar. ` +
         `Sem introdução nem conclusão. No máximo 4200 caracteres, cobrindo todas as seções.\n\n<sobre_o_negocio>\n${ficha}\n</sobre_o_negocio>`,
     }],
   });
@@ -103,7 +104,7 @@ export async function escreverDossie(
 
 /** A chave que diz se o dossiê ainda vale: muda quando muda o ramo ou o tipo de negócio. */
 export const chaveDoDossie = (a: { business_model?: string | null; business_type?: string | null }) =>
-  `v6|${a.business_model ?? ''}|${String(a.business_type ?? '').trim().toLowerCase()}`; // v6: diagnóstico só sobre o pedido, nunca assunto pessoal; v5: sem reservar nem duração; v4: só ofício, sem dados da ficha, com o movimento do sênior (sem falas prontas)
+  `v7|${a.business_model ?? ''}|${String(a.business_type ?? '').trim().toLowerCase()}`; // v7: assunto pessoal só quando o serviço é sobre ele; v6: diagnóstico só sobre o pedido, nunca assunto pessoal; v5: sem reservar nem duração; v4: só ofício, sem dados da ficha, com o movimento do sênior (sem falas prontas)
 
 /**
  * Assistente publicado antes do dossiê existir: escreve em segundo plano, sem atrasar a conversa.
