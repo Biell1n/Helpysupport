@@ -1672,6 +1672,12 @@
   background: var(--linha);
 }
 
+.auth-logo-celular {
+  display: none;
+  align-self: flex-start;
+  text-decoration: none;
+}
+
 @media (max-width: 860px) {
   .auth {
     grid-template-columns: minmax(0, 1fr);
@@ -1679,6 +1685,10 @@
 
   .auth-arte {
     display: none;
+  }
+
+  .auth-logo-celular {
+    display: inline-flex;
   }
 }
 

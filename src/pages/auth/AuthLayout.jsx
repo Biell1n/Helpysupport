@@ -30,7 +30,13 @@ export default function AuthLayout({ children, senha = { num: 'Nº 0001', titulo
         </div>
       </div>
       <div className="auth-form">
-        <div className="auth-box">{children}</div>
+        <div className="auth-box">
+          {/* no celular a arte some; a logo fica aqui para voltar ao início */}
+          <Link to="/" className="auth-logo-celular" aria-label="Helpy, início">
+            <Logo size={24} />
+          </Link>
+          {children}
+        </div>
       </div>
     </div>
   );
